@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+- `@panodash/bridge-core` 0.8.0 (breaking for `Store` implementers): `Store` requires `acquireRefreshLease`, `commitRefresh`, and `releaseRefreshLease`. Bridge instances sharing one store now spend a rotating refresh token once; requests that lose the lease wait for the stored result and answer `503` after ten seconds.
+- `@panodash/bridge-core`: added `@panodash/bridge-core/testing` with framework-free conformance checks for `Store` implementations.
+- Bridge: disconnecting revokes the authorization at WHOOP or Withings after deleting the session. `revokeSession` exposes the same teardown, and provider adapters may implement `revoke` and return `providerUserId`.
+- Bridge: added `BRIDGE_ALLOWED_EXTENSION_REDIRECTS` (`allowedExtensionRedirects` in the core) to serve only listed extensions, and `WHOOP_IDENTIFY_USERS` to store the WHOOP user ID, which is off by default because it adds the `read:profile` scope.
+- `@panodash/bridge-core`: `authorizeSession` may refuse with any `4xx`/`5xx` status and body, and may return a `subject` that is stored with the session and passed back on token requests.
+- `@panodash/bridge-core`: added `createBridgeHandler` for mounting the bridge in an existing server, `GET /readyz` backed by `readinessCheck`, and an `onEvent` hook whose events carry no credentials or identifiers.
 - Bridge: a provider outage, timeout, or throttling no longer deletes sessions. The token endpoint answers `503` with `Retry-After` and only a provider's rejection of the refresh token itself disconnects a user.
 - Bridge: concurrent token requests for one session share a single provider refresh, so a burst of new tabs cannot spend a rotating refresh token twice.
 - Bridge: the JSON session store is written through a synced temporary file, and the bridge refuses to start on a damaged or unwritable store instead of replacing it with an empty one.

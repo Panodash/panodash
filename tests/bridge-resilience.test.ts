@@ -86,7 +86,7 @@ describe('token refresh under failure and concurrency', () => {
     const res = await postJson(`${bridgeUrl}/v1/token`, { session: 's-hang' });
     expect(res.status).toBe(503);
     expect(await store.getSession('s-hang')).toBeDefined();
-    expect(errors).toEqual(['Provider token endpoint timed out']);
+    expect(errors).toEqual(['Provider endpoint timed out']);
   });
 
   it('deletes the session only when the provider rejects the grant itself', async () => {

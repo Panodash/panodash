@@ -48,7 +48,7 @@ The bridge checks its configuration before it listens and exits non-zero with a 
 
 - `BRIDGE_BASE_URL` is not `https` (plain `http` is accepted only for localhost);
 - a provider has a client ID without its secret, or no provider is configured;
-- `PORT` or `BRIDGE_TRUST_PROXY` cannot be parsed;
+- `PORT`, `BRIDGE_TRUST_PROXY`, or `BRIDGE_ALLOWED_EXTENSION_REDIRECTS` cannot be parsed;
 - the session store exists but is unreadable, truncated, or not a valid store;
 - the session store's directory cannot be written.
 
@@ -93,6 +93,22 @@ Leave the variable unset only when clients reach the bridge directly.
 - Expect a short outage on every deploy: a disk can be attached to one instance at a time, so the platform stops the old instance before it starts the new one.
 - Let the platform send `SIGTERM`. The bridge stops accepting connections, finishes in-flight requests for up to ten seconds, and exits `0`.
 - Deploy only commits that passed CI.
+
+## Limiting which extensions can connect
+
+Out of the box the bridge starts a connection for any Chrome extension that asks, so anyone who learns its URL can run OAuth through your provider applications and consume their quota. Set `BRIDGE_ALLOWED_EXTENSION_REDIRECTS` to the extension IDs you serve, separated by commas:
+
+```bash
+BRIDGE_ALLOWED_EXTENSION_REDIRECTS=abcdefghijklmnopabcdefghijklmnop
+```
+
+The ID is on `chrome://extensions`. The published Panodash extension and an unpacked development build have different IDs; list each one you use. Once the variable is set, every other extension and localhost are refused unless listed (`http://localhost:5173` is a valid entry). The bridge warns at startup when a public `BRIDGE_BASE_URL` has no allowlist.
+
+## Disconnecting and revocation
+
+When someone disconnects a widget, the bridge deletes the session and then revokes the authorization at the provider, so it also disappears from the provider's list of connected apps. If the provider cannot be reached the session is still deleted and the failure is logged.
+
+For WHOOP, the bridge does not know which WHOOP account a session belongs to. Set `WHOOP_IDENTIFY_USERS=true` only if you need that, for example to act on WHOOP's deauthorization webhooks. It adds the `read:profile` scope, which people see on the consent screen and which also covers their name and email; the bridge stores the numeric user ID alone. Withings returns its user ID with every token and the bridge stores it, because Withings revocation requires it.
 
 ## When a provider is unavailable
 

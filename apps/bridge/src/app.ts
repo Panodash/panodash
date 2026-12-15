@@ -24,6 +24,7 @@ export function createApp(env: Env): BridgeApp {
     providers,
     store,
     trustProxy: config.trustProxy,
+    allowedExtensionRedirects: config.allowedExtensionRedirects,
   });
   return { config, providerIds: [...providers.keys()], server };
 }

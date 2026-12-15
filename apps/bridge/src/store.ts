@@ -106,6 +106,13 @@ function syncDirectory(dir: string): void {
 
 export function createStore(filePath?: string): Store {
   let data: StoreData = { sessions: {}, pending: {} };
+  /** Refresh leases live in memory only: this store has a single owner
+   * process, and a lease never needs to outlive it. */
+  const leases = new Map<string, { leaseId: string; until: number }>();
+  const holdsLease = (id: string, leaseId: string) => {
+    const lease = leases.get(id);
+    return !!lease && lease.leaseId === leaseId && lease.until > Date.now();
+  };
 
   /** Synchronous on purpose: a mutation and its durable write are one step
    * to every other request, so writes can never interleave or reorder. */
@@ -145,9 +152,28 @@ export function createStore(filePath?: string): Store {
       save();
     },
     deleteSession: async (id) => {
+      leases.delete(id);
       if (!Object.hasOwn(data.sessions, id)) return;
       delete data.sessions[id];
       save();
+    },
+    acquireRefreshLease: async (id, leaseId, ttlMs) => {
+      if (!Object.hasOwn(data.sessions, id)) return false;
+      const now = Date.now();
+      const current = leases.get(id);
+      if (current && current.until > now) return false;
+      leases.set(id, { leaseId, until: now + ttlMs });
+      return true;
+    },
+    commitRefresh: async (id, leaseId, record) => {
+      if (!Object.hasOwn(data.sessions, id) || !holdsLease(id, leaseId)) return false;
+      data.sessions[id] = record;
+      save();
+      leases.delete(id);
+      return true;
+    },
+    releaseRefreshLease: async (id, leaseId) => {
+      if (leases.get(id)?.leaseId === leaseId) leases.delete(id);
     },
     touchSession: async (id, at) => {
       const record = own(data.sessions, id);

@@ -13,6 +13,8 @@ export interface BridgeAppConfig {
   baseUrl: string;
   storeFile?: string;
   trustProxy?: TrustProxy;
+  /** Exact extension redirect origins to serve; unset serves any extension. */
+  allowedExtensionRedirects?: string[];
   /** Settings that are allowed but that an operator should know about. */
   warnings: string[];
 }
@@ -70,10 +72,38 @@ function parseTrustProxy(raw: string | undefined): TrustProxy | undefined {
   throw new ConfigError('BRIDGE_TRUST_PROXY must be a proxy count or a header name');
 }
 
+/** Comma-separated extension ids or redirect origins. */
+function parseAllowedRedirects(raw: string | undefined): string[] | undefined {
+  const entries = (raw ?? '')
+    .split(',')
+    .map((entry) => entry.trim())
+    .filter(Boolean);
+  if (entries.length === 0) return undefined;
+  return entries.map((entry) => {
+    if (/^[a-p]{32}$/.test(entry)) return `https://${entry}.chromiumapp.org`;
+    let url: URL;
+    try {
+      url = new URL(entry);
+    } catch {
+      throw new ConfigError(
+        'BRIDGE_ALLOWED_EXTENSION_REDIRECTS entries must be extension ids or origins such as https://<id>.chromiumapp.org',
+      );
+    }
+    const loopback = url.protocol === 'http:' && url.hostname === 'localhost';
+    if (entry.replace(/\/+$/, '') !== url.origin || (url.protocol !== 'https:' && !loopback)) {
+      throw new ConfigError(
+        'BRIDGE_ALLOWED_EXTENSION_REDIRECTS entries must be bare https origins (or http://localhost) with no path',
+      );
+    }
+    return url.origin;
+  });
+}
+
 export function loadConfig(env: Env): BridgeAppConfig {
   const port = parsePort(env.PORT);
   const baseUrl = parseBaseUrl(env.BRIDGE_BASE_URL, port);
   const trustProxy = parseTrustProxy(env.BRIDGE_TRUST_PROXY);
+  const allowedExtensionRedirects = parseAllowedRedirects(env.BRIDGE_ALLOWED_EXTENSION_REDIRECTS);
   const storeFile = env.BRIDGE_STORE_FILE ? resolve(env.BRIDGE_STORE_FILE) : undefined;
 
   let configured = 0;
@@ -99,5 +129,10 @@ export function loadConfig(env: Env): BridgeAppConfig {
       'BRIDGE_TRUST_PROXY is not set: behind a reverse proxy every user shares one rate-limit bucket',
     );
   }
-  return { port, baseUrl, storeFile, trustProxy, warnings };
+  if (production && !allowedExtensionRedirects) {
+    warnings.push(
+      'BRIDGE_ALLOWED_EXTENSION_REDIRECTS is not set: any Chrome extension can start connections through this bridge',
+    );
+  }
+  return { port, baseUrl, storeFile, trustProxy, allowedExtensionRedirects, warnings };
 }

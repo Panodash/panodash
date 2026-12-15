@@ -2,27 +2,43 @@
  * Panodash reference OAuth bridge.
  *
  * The reusable protocol and provider implementation lives in
- * `@panodash/bridge-core`; this entry point only wires environment
- * configuration to the reference JSON store.
+ * `@panodash/bridge-core`; this entry point only starts the app, and stops
+ * it cleanly when the platform asks.
  */
-import {
-  createBridgeServer,
-  loadProviders,
-} from '@panodash/bridge-core';
-import { createStore } from './store.ts';
+import { closeGracefully, createApp, type BridgeApp } from './app.ts';
 
-const port = Number(process.env.PORT) || 8787;
-const baseUrl = process.env.BRIDGE_BASE_URL ?? `http://localhost:${port}`;
-const providers = loadProviders(process.env);
-const store = createStore(process.env.BRIDGE_STORE_FILE);
+/** Longer than one provider call, shorter than a platform's kill timeout. */
+const SHUTDOWN_GRACE_MS = 10_000;
 
-if (providers.size === 0) {
-  console.error(
-    'No providers configured. Set e.g. WHOOP_CLIENT_ID + WHOOP_CLIENT_SECRET (see apps/bridge/README.md).',
-  );
-  process.exit(1);
+function start(): BridgeApp {
+  try {
+    return createApp(process.env);
+  } catch (err) {
+    console.error(`Refusing to start: ${err instanceof Error ? err.message : 'unknown error'}`);
+    process.exit(1);
+  }
 }
 
-createBridgeServer({ baseUrl, providers, store }).listen(port, () => {
-  console.log(`Panodash auth bridge on ${baseUrl} (providers: ${[...providers.keys()].join(', ')})`);
+const app = start();
+for (const warning of app.config.warnings) console.warn(`Warning: ${warning}`);
+
+app.server.on('error', (err) => {
+  console.error(`Bridge server failed: ${err.message}`);
+  process.exit(1);
 });
+app.server.listen(app.config.port, () => {
+  console.log(`Panodash auth bridge on ${app.config.baseUrl} (providers: ${app.providerIds.join(', ')})`);
+});
+
+let stopping = false;
+for (const signal of ['SIGTERM', 'SIGINT'] as const) {
+  process.on(signal, () => {
+    if (stopping) return;
+    stopping = true;
+    console.log(`${signal} received — finishing in-flight requests`);
+    void closeGracefully(app.server, SHUTDOWN_GRACE_MS).then((outcome) => {
+      if (outcome === 'forced') console.error('Shutdown grace period ended with requests still running');
+      process.exit(outcome === 'drained' ? 0 : 1);
+    });
+  });
+}

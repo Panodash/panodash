@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Bridge protocol v2: `POST /v2/auth/:provider/start` and `POST /v2/auth/complete` bind a connection to a PKCE verifier, so the session handle is never placed in a URL. `GET /v1/providers` advertises `protocols` and `pairing`. v1 is unchanged and still served.
+- Bridge protocol v2: optional pairing. `POST /v2/pairings` lets a hosted operator link each new connection to an account on its own page, in a normal tab, before provider consent. `@panodash/bridge-core` exports `approvePairing`, `denyPairing`, and `readPairing` for that page, and a `pairing` option. The reference bridge does not use pairing.
+- `@panodash/bridge-core` (breaking for `Store` implementers): `Store` requires pairing methods and `pruneExpired`, which replaces `prunePending`; `PendingRecord.expiresAt` is required. Added `stateTtlMs`.
+- Bridge: a provider grant is revoked when the bridge cannot keep the connection it was created for, instead of being left live with no session.
 - `@panodash/bridge-core` 0.8.0 (breaking for `Store` implementers): `Store` requires `acquireRefreshLease`, `commitRefresh`, and `releaseRefreshLease`. Bridge instances sharing one store now spend a rotating refresh token once; requests that lose the lease wait for the stored result and answer `503` after ten seconds.
 - `@panodash/bridge-core`: added `@panodash/bridge-core/testing` with framework-free conformance checks for `Store` implementations.
 - Bridge: disconnecting revokes the authorization at WHOOP or Withings after deleting the session. `revokeSession` exposes the same teardown, and provider adapters may implement `revoke` and return `providerUserId`.

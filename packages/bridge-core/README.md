@@ -48,8 +48,9 @@ database. Refresh tokens are sensitive credentials; production adapters should
 encrypt them at the application layer and keep encryption keys outside the
 database.
 
-Besides sessions and single-use pending states, a store provides the
-**refresh lease** that lets several bridge instances share it:
+Besides sessions, a store keeps single-use pending records (a connect flow
+in flight), pairings (see [Pairing](#pairing-connections-with-accounts)), and
+the **refresh lease** that lets several bridge instances share it:
 
 | Method | Contract |
 | --- | --- |
@@ -129,6 +130,49 @@ createBridgeServer({
 The policy returns a promise so it can query accounts, entitlements, or
 another service. A refusal never deletes a session.
 
+## Pairing connections with accounts
+
+Protocol v2 lets a bridge link every new connection to an account on the
+operator's own site before the provider is involved. The extension opens
+`verificationUrl` in a normal tab; your page signs the user in and resolves
+the pairing:
+
+```ts
+import { approvePairing, denyPairing, readPairing } from '@panodash/bridge-core';
+
+createBridgeServer({
+  // …
+  pairing: {
+    verificationUrl: 'https://accounts.example.com/connect', // gets ?token=…
+    updateUrl: 'https://example.com/update',                 // for v1-only extensions
+  },
+});
+
+// GET https://accounts.example.com/connect?token=…
+const pairing = await readPairing({ store }, token);
+// → { provider, userCode, status: 'pending' | 'approved' | 'denied' | 'expired', expiresAt }
+
+// POST, after sign-in and an explicit confirmation
+await approvePairing({ store }, token, account.id); // or denyPairing({ store }, token)
+```
+
+- The subject passed to `approvePairing` is stored on the session and given
+  to `authorizeSession`, in the `start` phase and in every `token` phase.
+- The token in the URL identifies the pairing; it is not authentication.
+  Show `userCode` and ask the user to confirm that the extension shows the
+  same one, approve only from a CSRF-protected `POST`, and send
+  `Referrer-Policy: no-referrer`.
+- The handle the extension holds, the token in the URL, and the id in the
+  store are each a one-way hash of the previous, so the page cannot use the
+  pairing and the store can do neither.
+- A pairing lasts 30 minutes (`pairing.ttlMs`), can reopen a closed consent
+  window, and yields at most one session.
+- With `pairing` set, v1 `start` answers `402 activation_required` pointing
+  at `updateUrl` (or `426` without one). Existing v1 sessions keep working.
+
+Without `pairing`, the bridge serves v1 and v2 with PKCE alone.
+`stateTtlMs` sets how long the user has at the provider (ten minutes).
+
 ## Restricting which extensions may connect
 
 By default any Chrome extension (and localhost) can start a connection, which
@@ -189,8 +233,8 @@ createBridgeServer({
 - `onError` receives every failure the bridge hides from clients. The default
   logs one line with the error name and message.
 - `onEvent` receives a `BridgeEvent` for each request (route label, method,
-  status, duration) and for connection lifecycle steps: `auth_started`,
-  `auth_completed`, `auth_failed`, `authorization_denied`, `token_served`,
+  status, duration) and for connection lifecycle steps: `pairing_created`,
+  `auth_started`, `auth_completed`, `auth_failed`, `authorization_denied`, `token_served`,
   `refresh_failed`, `refresh_contended`, and `session_deleted`. Events never
   contain session handles, OAuth states or codes, tokens, client addresses,
   subjects, or raw paths. A hook that throws does not fail the request.
@@ -207,9 +251,14 @@ The protocol is documented in
 ## Upgrading from 0.7
 
 - `Store` implementations must add `acquireRefreshLease`, `commitRefresh`,
-  and `releaseRefreshLease`.
-- `BridgeRoute` gained `health`, `ready`, and `providers`; update exhaustive
-  switches in `onError` handlers.
+  and `releaseRefreshLease`; `putPairing`, `getPairing`, `approvePairing`,
+  `denyPairing`, and `takePairing`; and `pruneExpired(cutoff)`, which
+  replaces `prunePending(ttlMs)`.
+- `PendingRecord` has a required `expiresAt`. Treat stored records without
+  one as expiring ten minutes after `createdAt`.
+- `GET /v1/providers` also returns `protocols` and `pairing`.
+- `BridgeRoute` gained `health`, `ready`, `providers`, `pairing`, and
+  `complete`; update exhaustive switches in `onError` handlers.
 - Disconnect now revokes the grant at the provider.
 
 ## License

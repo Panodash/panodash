@@ -29,6 +29,18 @@ describe('auth bridge', () => {
       await defer();
       await backingStore.deleteSession(id);
     },
+    acquireRefreshLease: async (id, leaseId, ttlMs) => {
+      await defer();
+      return backingStore.acquireRefreshLease(id, leaseId, ttlMs);
+    },
+    commitRefresh: async (id, leaseId, record) => {
+      await defer();
+      return backingStore.commitRefresh(id, leaseId, record);
+    },
+    releaseRefreshLease: async (id, leaseId) => {
+      await defer();
+      await backingStore.releaseRefreshLease(id, leaseId);
+    },
     putPending: async (state, record) => {
       await defer();
       await backingStore.putPending(state, record);

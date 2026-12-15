@@ -65,6 +65,8 @@ configuration and the reference JSON store. The service holds client
 credentials and refresh tokens, while the extension receives short-lived
 access tokens and requests metrics directly from the provider.
 
+Refreshes are serialized per session, because providers such as WHOOP retire a refresh token the moment it is used. Within a process requests share one refresh; across processes the `Store` grants a short refresh lease to one holder and the others wait for the tokens it stores. The reference JSON store is single-process and keeps the lease in memory; a database-backed store implements it as a conditional update and can then run several instances. `@panodash/bridge-core/testing` exports the checks any store must pass.
+
 The bridge is a trust boundary: its operator can mint access tokens for stored sessions. It must run behind HTTPS and protect its store. See [self-hosting.md](self-hosting.md).
 
 The extension-to-bridge contract is documented in [bridge-protocol.md](bridge-protocol.md). The reference server permits an optional, provider-neutral session authorization hook, but defaults to unrestricted self-hosted operation. Hosted billing and account systems remain outside this repository; see [hosted-bridge.md](hosted-bridge.md).

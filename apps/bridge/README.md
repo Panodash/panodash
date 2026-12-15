@@ -37,7 +37,9 @@ docker run -p 8787:8787 \
 | `PORT` | HTTP listen port; defaults to `8787`. |
 | `BRIDGE_STORE_FILE` | Optional JSON session store. Without it, sessions are in memory and a restart disconnects everyone. |
 | `BRIDGE_TRUST_PROXY` | Where to find the client address behind a reverse proxy: a proxy count or a header name. Unset means clients connect directly. |
+| `BRIDGE_ALLOWED_EXTENSION_REDIRECTS` | Comma-separated extension IDs (or `https://<id>.chromiumapp.org` origins) allowed to connect. Unset allows any extension and localhost. |
 | `WHOOP_CLIENT_ID`, `WHOOP_CLIENT_SECRET` | Enables WHOOP. |
+| `WHOOP_IDENTIFY_USERS` | Set to `true` to store each connection's WHOOP user ID. Adds the `read:profile` scope to the consent screen. Off by default. |
 | `WITHINGS_CLIENT_ID`, `WITHINGS_CLIENT_SECRET` | Enables Withings. |
 
 A provider appears in `GET /v1/providers` only when both credentials are set. The bridge refuses to start on an invalid configuration or a damaged session store rather than run in a degraded state. See [self-hosting](../../docs/self-hosting.md) for production deployment guidance, including the single-instance rule, backups, and proxy settings.
@@ -47,11 +49,12 @@ A provider appears in `GET /v1/providers` only when both credentials are set. Th
 | Endpoint | Purpose |
 | --- | --- |
 | `GET /healthz` | Liveness check. Never rate limited. |
+| `GET /readyz` | Readiness check for load balancers. The reference bridge has no external dependency, so it always answers `200`. |
 | `GET /v1/providers` | Lists configured providers. |
 | `POST /v1/auth/:provider/start` | Starts an OAuth connection. |
 | `GET /v1/auth/:provider/callback` | Completes the provider callback. |
 | `POST /v1/token` | Exchanges a session handle for an access token. |
-| `DELETE /v1/session` | Deletes the session and refresh token. |
+| `DELETE /v1/session` | Deletes the session and refresh token, then revokes the authorization at the provider. |
 
 Either the start or token endpoint may return HTTP `402` with
 `code: "activation_required"` and an HTTPS `activationUrl`. This optional,
@@ -68,7 +71,8 @@ The reusable server and provider adapters are published as
 [`@panodash/bridge-core`](../../packages/bridge-core). Its
 `createBridgeServer` function accepts an optional `authorizeSession` callback. It is
 called before OAuth starts and before an access token is issued. Return
-`{ authorized: true }` to continue, or return an activation decision:
+`{ authorized: true }` to continue, an activation decision, or
+`{ authorized: false, status, body }` for any other refusal:
 
 ```ts
 import { createBridgeServer } from '@panodash/bridge-core';
@@ -90,7 +94,10 @@ The authorization callback is asynchronous so hosted operators can perform
 database or entitlement-service checks before allowing a session.
 
 Billing and account logic does not belong in the reference bridge. Without
-this hook, all valid sessions are authorized exactly as before.
+this hook, all valid sessions are authorized exactly as before. The other
+operator seams (a database-backed `Store` with refresh leases, the extension
+allowlist, readiness and metrics hooks, and `revokeSession`) are described in
+the [`@panodash/bridge-core` README](../../packages/bridge-core/README.md).
 
 ## Trust model
 

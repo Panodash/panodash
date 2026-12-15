@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- Extension: connects through bridge protocol v2 when a bridge advertises it, so the session handle no longer travels in the redirect URL. Bridges that only serve v1 work as before.
+- Extension: on a bridge that links connections to an account, Connect opens the operator's page in a tab and the widget shows a code to compare, then a "Continue to" button that runs provider consent. A new tab can resume an attempt another tab started. No new permission is requested.
+- Extension: the provider access token returned by a bridge is kept in session storage (memory only) instead of on disk, and a token stored by an earlier version is removed the next time the widget refreshes. Open tabs and the service worker now share one token request.
 - Bridge protocol v2: `POST /v2/auth/:provider/start` and `POST /v2/auth/complete` bind a connection to a PKCE verifier, so the session handle is never placed in a URL. `GET /v1/providers` advertises `protocols` and `pairing`. v1 is unchanged and still served.
 - Bridge protocol v2: optional pairing. `POST /v2/pairings` lets a hosted operator link each new connection to an account on its own page, in a normal tab, before provider consent. `@panodash/bridge-core` exports `approvePairing`, `denyPairing`, and `readPairing` for that page, and a `pairing` option. The reference bridge does not use pairing.
 - `@panodash/bridge-core` (breaking for `Store` implementers): `Store` requires pairing methods and `pruneExpired`, which replaces `prunePending`; `PendingRecord.expiresAt` is required. Added `stateTtlMs`.

@@ -22,6 +22,7 @@ import {
   bridgeActivationSnapshot,
   connectViaBridge,
   invalidateBridgeAccess,
+  type BridgeConnectOutcome,
 } from '@panodash/core/bridge';
 import { StatTile } from '@panodash/ui/StatTile';
 import { ConnectPrompt } from '@panodash/ui/ConnectPrompt';
@@ -67,10 +68,9 @@ function unwrap(json: Record<string, unknown>): Record<string, unknown> {
   return env.body ?? {};
 }
 
-export async function connectWithings(instance: WidgetInstance): Promise<void> {
+export async function connectWithings(instance: WidgetInstance): Promise<BridgeConnectOutcome | void> {
   if ((instance.config as unknown as WithingsConfig).connector === 'bridge') {
-    await connectViaBridge(instance.id, 'withings');
-    return;
+    return connectViaBridge(instance.id, 'withings');
   }
   const clientId = String(instance.config.clientId ?? '').trim();
   const clientSecret = String(instance.config.clientSecret ?? '').trim();
@@ -243,7 +243,12 @@ function WithingsWidget({ instance, snapshot, samples, refresh }: WidgetComponen
   const spec = WITHINGS_METRICS[config.metric] ?? WITHINGS_METRICS.steps;
   if (snapshot?.errorCode === 'auth') {
     return (
-      <ConnectPrompt service="Withings" onConnect={() => connectWithings(instance)} onConnected={refresh} />
+      <ConnectPrompt
+        service="Withings"
+        onConnect={() => connectWithings(instance)}
+        onConnected={refresh}
+        pairingFor={config.connector === 'bridge' ? instance.id : undefined}
+      />
     );
   }
   return (

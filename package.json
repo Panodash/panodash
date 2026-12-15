@@ -15,6 +15,7 @@
     "typecheck": "tsc --noEmit",
     "test": "vitest run --config vitest.config.ts",
     "bridge": "npm run start --workspace @panodash/bridge",
+    "bridge:pairing-demo": "npm run build --workspace @panodash/bridge-core && node --experimental-strip-types scripts/pairing-demo-bridge.ts",
     "icons": "npm run icons --workspace @panodash/extension",
     "lockups": "node scripts/make-lockups.mjs"
   },

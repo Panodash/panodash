@@ -11,7 +11,12 @@ The extension may store the following in Chrome's local extension storage:
 - current metric snapshots and bounded history;
 - optional OAuth bridge URL and opaque session handles.
 
-This data remains in the browser profile unless the user exports it, shares a sanitized dashboard, or Chrome synchronizes the profile independently of Panodash. Removing the extension normally removes its extension storage; users can also remove widgets or clear data from the dashboard.
+Two things are kept only in Chrome's session storage, which lives in memory, is never written to disk, and is cleared when the browser closes:
+
+- the short-lived provider access token a bridge hands back, so it is not left on disk between browser sessions;
+- a bridge connection that is waiting for the user to finish on the bridge operator's page: the code shown in the widget, the link to that page, and the secrets that tie the attempt to this browser.
+
+The local data remains in the browser profile unless the user exports it, shares a sanitized dashboard, or Chrome synchronizes the profile independently of Panodash. Removing the extension normally removes its extension storage; users can also remove widgets or clear data from the dashboard.
 
 ## Managing stored credentials
 
@@ -26,6 +31,10 @@ Panodash contacts only services needed by configured widgets, such as provider A
 ## OAuth bridge
 
 The optional bridge stores OAuth refresh tokens and provider client secrets. It returns short-lived access tokens; it does not proxy metric responses. A bridge operator can nevertheless mint tokens for stored sessions, so users should trust the operator or self-host.
+
+Connecting through a bridge never puts the session handle in a URL when the bridge supports protocol v2: the extension receives it in a direct reply, after proving it started the flow.
+
+Some bridges link each connection to an account with their operator. When one does, Panodash opens the operator's page in an ordinary tab before the provider's consent screen, and the widget shows a short code that the page also shows. That tab is the operator's site, under the operator's privacy notice; Panodash sends it nothing except the link the bridge supplied, and opens it only if it is HTTPS (or localhost during development). Opening a tab needs no additional browser permission. The extension still has no account of its own and never sees what the user enters there.
 
 Disconnecting a bridge connection deletes its stored refresh token and then asks the provider to revoke the authorization. The deletion always happens; the revocation can fail if the provider is unreachable, in which case the authorization remains listed in the provider's own account settings until it is removed there.
 

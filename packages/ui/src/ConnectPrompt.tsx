@@ -93,27 +93,31 @@ export function ConnectPrompt({
   );
 
   if (pairing) {
+    const page = (
+      <a href={pairing.verificationUrl} target="_blank" rel="noreferrer">
+        the opened page
+      </a>
+    );
+    // A 1×1 tile has room for one status message, so they take turns.
+    const status =
+      errorLine ||
+      (waiting ? (
+        <p role="status">Not confirmed yet. Finish on {page} first.</p>
+      ) : (
+        <p>Finish on {page}. Continue only if it shows:</p>
+      ));
     return (
-      <div className="connect-prompt">
-        <p>Finish on the page Panodash opened. Continue only if it shows this code:</p>
-        <p className="connect-code">{pairing.userCode}</p>
-        <div className="connect-actions">
-          <button type="button" className="button-primary" disabled={busy} onClick={connect}>
-            {busy ? 'Connecting…' : `Continue to ${service}`}
-          </button>
-          <a href={pairing.verificationUrl} target="_blank" rel="noreferrer">
-            Reopen the page
-          </a>
+      <div className="connect-prompt connect-pairing">
+        {status}
+        <div className="connect-code-row">
+          <p className="connect-code">{pairing.userCode}</p>
           <button type="button" className="connect-link" disabled={busy} onClick={startOver}>
             Start over
           </button>
         </div>
-        {waiting && !error && (
-          <p className="connect-note" role="status">
-            Not confirmed yet. Finish on the opened page, then continue.
-          </p>
-        )}
-        {errorLine}
+        <button type="button" className="button-primary" disabled={busy} onClick={connect}>
+          {busy ? 'Connecting…' : `Continue to ${service}`}
+        </button>
       </div>
     );
   }

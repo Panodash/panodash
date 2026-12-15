@@ -13,9 +13,27 @@
  * authorization policy.
  */
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from 'node:http';
-import { randomBytes } from 'node:crypto';
-import type { BridgeErrorListener, BridgeEvent, BridgeEventListener, BridgeRoute } from './events.js';
+import type {
+  AuthFailureReason,
+  BridgeErrorListener,
+  BridgeEvent,
+  BridgeEventListener,
+  BridgeRoute,
+} from './events.js';
 import { describeError, HttpError, readBody, sendJson } from './http.js';
+import {
+  authCodeKey,
+  buildVerificationUrl,
+  DEFAULT_PAIRING_TTL_MS,
+  isCodeChallenge,
+  newUserCode,
+  pairingIdFor,
+  randomId,
+  validatePairingConfig,
+  verificationTokenFor,
+  verifierMatches,
+  type PairingConfig,
+} from './pairing.js';
 import type { BridgeProvider, TokenSet } from './providers.js';
 import { clientAddress, createRateLimiter, type TrustProxy } from './rate-limit.js';
 import { createRedirectPolicy } from './redirects.js';
@@ -26,7 +44,7 @@ import {
   type TokenResult,
 } from './refresh.js';
 import { revokeSession } from './revoke.js';
-import type { SessionRecord, Store } from './store.js';
+import type { PairingRecord, SessionRecord, Store } from './store.js';
 
 export type {
   AuthFailureReason,
@@ -35,6 +53,14 @@ export type {
   BridgeEventListener,
   BridgeRoute,
 } from './events.js';
+export {
+  approvePairing,
+  DEFAULT_PAIRING_TTL_MS,
+  denyPairing,
+  readPairing,
+  type PairingConfig,
+  type PairingView,
+} from './pairing.js';
 export { clientAddress, type TrustProxy } from './rate-limit.js';
 export { isAllowedExtensionRedirect } from './redirects.js';
 export {
@@ -62,6 +88,15 @@ export interface BridgeConfig {
    * whose provider apps are a shared resource should list its extensions.
    */
   allowedExtensionRedirects?: readonly string[];
+  /**
+   * Require every new connection to be paired with an operator account
+   * first (protocol v2). Unset, the bridge serves protocol v1 and v2
+   * without pairing, which is what a personal bridge wants.
+   */
+  pairing?: PairingConfig;
+  /** How long the user has to finish at the provider. Defaults to ten
+   * minutes. */
+  stateTtlMs?: number;
   /** Backs `GET /readyz`: resolve when the bridge can serve, reject when it
    * cannot. Check only what the bridge cannot work without (its store);
    * a provider outage must not take the bridge out of rotation. */
@@ -82,14 +117,16 @@ export interface SessionAuthorizationContext {
   phase: 'start' | 'token';
   provider: string;
   session: string;
-  /** The owner recorded for this session, in the `token` phase. */
+  /** Who owns the session: in the `token` phase, the owner recorded for
+   * it; in the `start` phase of a paired connection, the subject the
+   * pairing was approved for. */
   subject?: string;
   request: IncomingMessage;
 }
 
 export type SessionAuthorizationDecision =
   /** In the `start` phase, `subject` is stored with the session and handed
-   * back on every later `token` decision. */
+   * back on every later `token` decision. It overrides a pairing's. */
   | { authorized: true; subject?: string }
   /** Shorthand for the protocol's `402 activation_required` response. */
   | { authorized: false; activationUrl: string; error?: string }
@@ -107,14 +144,16 @@ type Authorization =
   | { authorized: true; subject?: string }
   | { authorized: false; status: number; body: Record<string, unknown> };
 
-const PENDING_TTL_MS = 10 * 60 * 1000;
+const DEFAULT_STATE_TTL_MS = 10 * 60 * 1000;
+/** A v2 one-time code only has to survive the hop from the auth window
+ * back to the extension. */
+const AUTH_CODE_TTL_MS = 2 * 60 * 1000;
+/** Expired records are left in the store this long, so a flow that passed
+ * its expiry check is never undone by housekeeping a moment later. */
+const PRUNE_GRACE_MS = 60 * 1000;
 /** `lastUsedAt` is operator bookkeeping; persisting it on every cached read
  * would turn each new tab into a store write. */
 const LAST_USED_WRITE_INTERVAL_MS = 5 * 60 * 1000;
-
-function id(bytes: number): string {
-  return randomBytes(bytes).toString('base64url');
-}
 
 function normalizeActivationUrl(raw: string): string {
   const url = new URL(raw);
@@ -130,16 +169,26 @@ function extensionRedirect(target: string, params: Record<string, string>): stri
   return url.toString();
 }
 
-function matchRoute(method: string, path: string): { route: BridgeRoute; provider?: string } {
-  if (method === 'GET' && path === '/healthz') return { route: 'health' };
-  if (method === 'GET' && path === '/readyz') return { route: 'ready' };
-  if (method === 'GET' && path === '/v1/providers') return { route: 'providers' };
-  if (method === 'POST' && path === '/v1/token') return { route: 'token' };
-  if (method === 'DELETE' && path === '/v1/session') return { route: 'session' };
-  const auth = path.match(/^\/v1\/auth\/([a-z0-9-]+)\/(start|callback)$/);
-  if (auth && method === 'POST' && auth[2] === 'start') return { route: 'start', provider: auth[1] };
-  if (auth && method === 'GET' && auth[2] === 'callback') return { route: 'callback', provider: auth[1] };
-  return { route: 'other' };
+interface Match {
+  route: BridgeRoute;
+  version: 1 | 2;
+  provider: string;
+}
+
+function matchRoute(method: string, path: string): Match {
+  const matched = (route: BridgeRoute, version: 1 | 2 = 1, provider = ''): Match => ({ route, version, provider });
+  if (method === 'GET' && path === '/healthz') return matched('health');
+  if (method === 'GET' && path === '/readyz') return matched('ready');
+  if (method === 'GET' && path === '/v1/providers') return matched('providers');
+  if (method === 'POST' && path === '/v1/token') return matched('token');
+  if (method === 'DELETE' && path === '/v1/session') return matched('session');
+  if (method === 'POST' && path === '/v2/pairings') return matched('pairing', 2);
+  if (method === 'POST' && path === '/v2/auth/complete') return matched('complete', 2);
+  const auth = path.match(/^\/v([12])\/auth\/([a-z0-9-]+)\/(start|callback)$/);
+  if (auth && method === 'POST' && auth[3] === 'start') return matched('start', auth[1] === '2' ? 2 : 1, auth[2]);
+  // Provider apps register one callback URL, so both versions share it.
+  if (auth && method === 'GET' && auth[3] === 'callback' && auth[1] === '1') return matched('callback', 1, auth[2]);
+  return matched('other');
 }
 
 /**
@@ -149,8 +198,12 @@ function matchRoute(method: string, path: string): { route: BridgeRoute; provide
  * to a cookie-authenticated site sharing the process.
  */
 export function createBridgeHandler(config: BridgeConfig): BridgeHandler {
-  const { store, providers } = config;
+  const { store, providers, pairing: pairingConfig } = config;
   const baseUrl = config.baseUrl.replace(/\/+$/, '');
+  const stateTtlMs = config.stateTtlMs ?? DEFAULT_STATE_TTL_MS;
+  if (!(stateTtlMs > 0)) throw new Error('stateTtlMs must be a positive number of milliseconds');
+  if (pairingConfig) validatePairingConfig(pairingConfig);
+  const pairingTtlMs = pairingConfig?.ttlMs ?? DEFAULT_PAIRING_TTL_MS;
   const rateLimitRetryAfter = createRateLimiter(config.rateLimitPerMinute ?? 60);
   const redirectAllowed = createRedirectPolicy(config.allowedExtensionRedirects);
   const reportError: BridgeErrorListener =
@@ -174,6 +227,14 @@ export function createBridgeHandler(config: BridgeConfig): BridgeHandler {
     emit,
     options: config.refresh,
   });
+
+  const badRedirect = () => ({
+    error: config.allowedExtensionRedirects
+      ? 'extensionRedirect is not an extension this bridge serves'
+      : 'extensionRedirect must be a chromiumapp.org (or localhost) URL',
+  });
+  const callbackUrl = (provider: BridgeProvider) => `${baseUrl}/v1/auth/${provider.id}/callback`;
+  const prune = (now: number) => store.pruneExpired(now - PRUNE_GRACE_MS);
 
   async function authorize(context: SessionAuthorizationContext): Promise<Authorization> {
     if (!config.authorizeSession) return { authorized: true };
@@ -252,51 +313,149 @@ export function createBridgeHandler(config: BridgeConfig): BridgeHandler {
     return result;
   }
 
-  async function handleStart(req: IncomingMessage, res: ServerResponse, providerId: string): Promise<void> {
-    const provider = providers.get(providerId);
-    if (!provider) {
-      return sendJson(res, 404, { error: `Provider '${providerId}' is not configured on this bridge` });
-    }
-    const body = await readBody(req);
-    const redirect = String(body.extensionRedirect ?? '');
-    if (!redirectAllowed(redirect)) {
-      return sendJson(res, 400, {
-        error: config.allowedExtensionRedirects
-          ? 'extensionRedirect is not an extension this bridge serves'
-          : 'extensionRedirect must be a chromiumapp.org (or localhost) URL',
-      });
-    }
-    await store.prunePending(PENDING_TTL_MS);
-    const session = id(32);
+  /** The part of starting a connection that both protocol versions share:
+   * authorize it, remember it under a fresh state, and build the consent
+   * URL. Returns the response body for the version that asked. */
+  async function beginFlow(
+    req: IncomingMessage,
+    res: ServerResponse,
+    provider: BridgeProvider,
+    flow: {
+      redirect: string;
+      codeChallenge?: string;
+      pairing?: { id: string; record: PairingRecord };
+    },
+  ): Promise<void> {
+    const now = Date.now();
+    await prune(now);
+    const session = randomId(32);
     const authorization = await authorize({
       phase: 'start',
       provider: provider.id,
       session,
+      subject: flow.pairing?.record.subject,
       request: req,
     });
     if (!authorization.authorized) {
       return sendJson(res, authorization.status, authorization.body);
     }
-    const state = id(16);
+    const subject = authorization.subject ?? flow.pairing?.record.subject;
+    const state = randomId(16);
     await store.putPending(state, {
       session,
       provider: provider.id,
-      extensionRedirect: redirect,
-      createdAt: Date.now(),
-      ...(authorization.subject ? { subject: authorization.subject } : {}),
+      extensionRedirect: flow.redirect,
+      createdAt: now,
+      // A paired flow must finish while its pairing can still be consumed.
+      expiresAt: Math.min(now + stateTtlMs, flow.pairing?.record.expiresAt ?? Infinity),
+      ...(subject ? { subject } : {}),
+      ...(flow.codeChallenge ? { codeChallenge: flow.codeChallenge } : {}),
+      ...(flow.pairing ? { pairing: flow.pairing.id } : {}),
     });
-    const authUrl = provider.buildAuthUrl({
-      redirectUri: `${baseUrl}/v1/auth/${provider.id}/callback`,
-      state,
+    const authUrl = provider.buildAuthUrl({ redirectUri: callbackUrl(provider), state });
+    const v2 = flow.codeChallenge !== undefined;
+    emit({ type: 'auth_started', provider: provider.id, protocol: v2 ? 2 : 1 });
+    // In v2 the session handle is withheld until the extension proves, with
+    // its PKCE verifier, that it is the one that started this flow.
+    return sendJson(res, 200, v2 ? { authUrl } : { authUrl, session });
+  }
+
+  async function handleStartV1(req: IncomingMessage, res: ServerResponse, provider: BridgeProvider): Promise<void> {
+    if (pairingConfig) {
+      // Protocol v1 has no pairing step, so this extension has to update.
+      const error = 'This bridge needs a newer version of Panodash — update the extension, then connect again';
+      return pairingConfig.updateUrl
+        ? sendJson(res, 402, { error, code: 'activation_required', activationUrl: pairingConfig.updateUrl })
+        : sendJson(res, 426, { error, code: 'client_update_required' });
+    }
+    const body = await readBody(req);
+    const redirect = String(body.extensionRedirect ?? '');
+    if (!redirectAllowed(redirect)) return sendJson(res, 400, badRedirect());
+    return beginFlow(req, res, provider, { redirect });
+  }
+
+  async function handleStartV2(req: IncomingMessage, res: ServerResponse, provider: BridgeProvider): Promise<void> {
+    const body = await readBody(req);
+    const redirect = String(body.extensionRedirect ?? '');
+    if (!redirectAllowed(redirect)) return sendJson(res, 400, badRedirect());
+    const codeChallenge = body.codeChallenge;
+    if (!isCodeChallenge(codeChallenge)) {
+      return sendJson(res, 400, { error: 'codeChallenge must be a PKCE S256 challenge' });
+    }
+    if (!pairingConfig) {
+      if (body.pairing !== undefined) {
+        return sendJson(res, 400, { error: 'This bridge does not use pairing', code: 'pairing_not_supported' });
+      }
+      return beginFlow(req, res, provider, { redirect, codeChallenge });
+    }
+    if (typeof body.pairing !== 'string' || body.pairing === '') {
+      return sendJson(res, 400, {
+        error: 'This bridge requires pairing before connecting',
+        code: 'pairing_required',
+      });
+    }
+    const id = pairingIdFor(verificationTokenFor(body.pairing));
+    const record = await store.getPairing(id);
+    if (!record || record.expiresAt <= Date.now()) {
+      return sendJson(res, 410, { error: 'This pairing has expired — connect again', code: 'pairing_expired' });
+    }
+    if (record.provider !== provider.id || record.codeChallenge !== codeChallenge) {
+      return sendJson(res, 400, {
+        error: 'This pairing was created for a different connection',
+        code: 'pairing_mismatch',
+      });
+    }
+    if (record.status === 'pending') {
+      return sendJson(res, 409, {
+        error: 'Finish on the page Panodash opened, then continue',
+        code: 'pairing_pending',
+      });
+    }
+    if (record.status === 'denied') {
+      return sendJson(res, 403, { error: 'This connection was declined', code: 'pairing_denied' });
+    }
+    return beginFlow(req, res, provider, { redirect, codeChallenge, pairing: { id, record } });
+  }
+
+  async function handlePairing(req: IncomingMessage, res: ServerResponse): Promise<void> {
+    if (!pairingConfig) {
+      return sendJson(res, 404, { error: 'This bridge does not use pairing', code: 'pairing_not_supported' });
+    }
+    const body = await readBody(req);
+    const provider = providers.get(String(body.provider ?? ''));
+    if (!provider) return sendJson(res, 404, { error: 'That provider is not configured on this bridge' });
+    const codeChallenge = body.codeChallenge;
+    if (!isCodeChallenge(codeChallenge)) {
+      return sendJson(res, 400, { error: 'codeChallenge must be a PKCE S256 challenge' });
+    }
+    const now = Date.now();
+    await prune(now);
+    const handle = randomId(32);
+    const token = verificationTokenFor(handle);
+    const verificationUrl = buildVerificationUrl(pairingConfig, token, provider.id);
+    const userCode = newUserCode();
+    const expiresAt = now + pairingTtlMs;
+    await store.putPairing(pairingIdFor(token), {
+      provider: provider.id,
+      codeChallenge,
+      userCode,
+      status: 'pending',
+      createdAt: now,
+      expiresAt,
     });
-    emit({ type: 'auth_started', provider: provider.id });
-    return sendJson(res, 200, { authUrl, session });
+    emit({ type: 'pairing_created', provider: provider.id });
+    return sendJson(res, 200, { pairing: handle, verificationUrl, userCode, expiresAt });
   }
 
   async function handleCallback(res: ServerResponse, url: URL, providerId: string): Promise<void> {
     const state = url.searchParams.get('state') ?? '';
     const pending = await store.takePending(state);
-    if (!pending || pending.provider !== providerId || Date.now() - pending.createdAt > PENDING_TTL_MS) {
+    if (
+      !pending ||
+      pending.stage === 'complete' ||
+      pending.provider !== providerId ||
+      (pending.expiresAt ?? pending.createdAt + stateTtlMs) <= Date.now()
+    ) {
       return sendJson(res, 400, { error: 'Unknown or expired state — restart the connect flow' });
     }
     const redirectTo = (params: Record<string, string>) => {
@@ -308,10 +467,7 @@ export function createBridgeHandler(config: BridgeConfig): BridgeHandler {
     };
     // Only fixed messages go back through the redirect: provider replies
     // and internal errors can carry details that do not belong in a URL.
-    const fail = (
-      reason: Extract<BridgeEvent, { type: 'auth_failed' }>['reason'],
-      message: string,
-    ) => {
+    const fail = (reason: AuthFailureReason, message: string) => {
       emit({ type: 'auth_failed', provider: pending.provider, reason });
       redirectTo({ bridge: 'error', message });
     };
@@ -325,22 +481,43 @@ export function createBridgeHandler(config: BridgeConfig): BridgeHandler {
     }
     let tokens: TokenSet;
     try {
-      tokens = await provider.exchangeCode({
-        code,
-        redirectUri: `${baseUrl}/v1/auth/${provider.id}/callback`,
-      });
+      tokens = await provider.exchangeCode({ code, redirectUri: callbackUrl(provider) });
     } catch (err) {
       reportError(err, { route: 'callback' });
       return fail('exchange_failed', 'Token exchange failed');
     }
-    if (!tokens.refreshToken) return fail('no_refresh_token', 'Provider returned no refresh token');
+    const refreshToken = tokens.refreshToken;
+    if (!refreshToken) return fail('no_refresh_token', 'Provider returned no refresh token');
     const now = Date.now();
+    const accessExpiresAt = now + tokens.expiresInSeconds * 1000;
+    /** The user consented but the bridge will not keep the grant: end it
+     * at the provider too, rather than leave it live with no session. */
+    const discardGrant = () => {
+      provider
+        .revoke?.({
+          refreshToken,
+          accessToken: tokens.accessToken,
+          accessExpiresAt,
+          providerUserId: tokens.providerUserId,
+        })
+        .catch((err: unknown) => reportError(err, { route: 'callback' }));
+    };
+
     try {
+      if (pending.pairing) {
+        // Consumed here, not at start, so a consent window the user closed
+        // can be reopened without pairing again.
+        const pairing = await store.takePairing(pending.pairing);
+        if (pairing?.status !== 'approved') {
+          discardGrant();
+          return fail('pairing_unavailable', 'This pairing was already used — connect again');
+        }
+      }
       await store.putSession(pending.session, {
         provider: provider.id,
-        refreshToken: tokens.refreshToken,
+        refreshToken,
         accessToken: tokens.accessToken,
-        accessExpiresAt: now + tokens.expiresInSeconds * 1000,
+        accessExpiresAt,
         createdAt: now,
         lastUsedAt: now,
         ...(tokens.providerUserId ? { providerUserId: tokens.providerUserId } : {}),
@@ -348,19 +525,60 @@ export function createBridgeHandler(config: BridgeConfig): BridgeHandler {
       });
     } catch (err) {
       reportError(err, { route: 'callback' });
+      discardGrant();
       return fail('store_failed', 'The bridge could not save this connection');
     }
-    emit({ type: 'auth_completed', provider: provider.id });
+    if (pending.codeChallenge) {
+      const oneTimeCode = randomId(32);
+      try {
+        await store.putPending(authCodeKey(oneTimeCode), {
+          session: pending.session,
+          provider: provider.id,
+          extensionRedirect: pending.extensionRedirect,
+          createdAt: now,
+          expiresAt: now + AUTH_CODE_TTL_MS,
+          codeChallenge: pending.codeChallenge,
+          stage: 'complete',
+        });
+      } catch (err) {
+        reportError(err, { route: 'callback' });
+        await revokeSession(
+          { store, providers, onError: (error) => reportError(error, { route: 'callback' }) },
+          pending.session,
+        );
+        return fail('store_failed', 'The bridge could not save this connection');
+      }
+      return redirectTo({ bridge: 'ok', code: oneTimeCode });
+    }
+    emit({ type: 'auth_completed', provider: provider.id, protocol: 1 });
     return redirectTo({ bridge: 'ok', session: pending.session });
   }
 
-  async function handle(
-    req: IncomingMessage,
-    res: ServerResponse,
-    url: URL,
-    route: BridgeRoute,
-    providerId: string,
-  ): Promise<void> {
+  async function handleComplete(req: IncomingMessage, res: ServerResponse): Promise<void> {
+    const body = await readBody(req);
+    const invalid = () =>
+      sendJson(res, 400, { error: 'This sign-in could not be completed — connect again', code: 'invalid_code' });
+    if (typeof body.code !== 'string' || body.code === '') return invalid();
+    const record = await store.takePending(authCodeKey(body.code));
+    if (!record || record.stage !== 'complete' || !record.codeChallenge) return invalid();
+    // The code is spent either way, so a session it can no longer deliver
+    // is ended rather than left holding a live grant nobody can reach.
+    const reject = async (reason: AuthFailureReason) => {
+      emit({ type: 'auth_failed', provider: record.provider, reason });
+      await revokeSession(
+        { store, providers, onError: (error) => reportError(error, { route: 'complete' }) },
+        record.session,
+      );
+      return invalid();
+    };
+    if (record.expiresAt <= Date.now()) return reject('code_expired');
+    if (!verifierMatches(body.codeVerifier, record.codeChallenge)) return reject('verifier_mismatch');
+    emit({ type: 'auth_completed', provider: record.provider, protocol: 2 });
+    return sendJson(res, 200, { session: record.session, provider: record.provider });
+  }
+
+  async function handle(req: IncomingMessage, res: ServerResponse, url: URL, match: Match): Promise<void> {
+    const { route } = match;
     // Probes must keep answering while a client is being throttled.
     if (route === 'health') return sendJson(res, 200, { ok: true });
     if (route === 'ready') {
@@ -378,9 +596,23 @@ export function createBridgeHandler(config: BridgeConfig): BridgeHandler {
       return sendJson(res, 429, { error: 'Rate limited — slow down' }, { 'Retry-After': String(retryAfter) });
     }
 
-    if (route === 'providers') return sendJson(res, 200, { providers: [...providers.keys()] });
-    if (route === 'start') return handleStart(req, res, providerId);
-    if (route === 'callback') return handleCallback(res, url, providerId);
+    if (route === 'providers') {
+      return sendJson(res, 200, {
+        providers: [...providers.keys()],
+        protocols: [1, 2],
+        pairing: pairingConfig ? 'required' : 'none',
+      });
+    }
+    if (route === 'pairing') return handlePairing(req, res);
+    if (route === 'start') {
+      const provider = providers.get(match.provider);
+      if (!provider) {
+        return sendJson(res, 404, { error: `Provider '${match.provider}' is not configured on this bridge` });
+      }
+      return match.version === 2 ? handleStartV2(req, res, provider) : handleStartV1(req, res, provider);
+    }
+    if (route === 'callback') return handleCallback(res, url, match.provider);
+    if (route === 'complete') return handleComplete(req, res);
 
     if (route === 'token') {
       const body = await readBody(req);
@@ -449,11 +681,12 @@ export function createBridgeHandler(config: BridgeConfig): BridgeHandler {
       sendJson(res, 400, { error: 'Malformed request URL' });
       return;
     }
-    const { route, provider } = matchRoute(method, url.pathname.replace(/\/+$/, '') || '/');
+    const match = matchRoute(method, url.pathname.replace(/\/+$/, '') || '/');
+    const { route } = match;
     res.once('finish', () => {
       emit({ type: 'request', route, method, status: res.statusCode, durationMs: Date.now() - startedAt });
     });
-    handle(req, res, url, route, provider ?? '').catch((err: unknown) => {
+    handle(req, res, url, match).catch((err: unknown) => {
       if (res.headersSent) {
         res.end();
         return;

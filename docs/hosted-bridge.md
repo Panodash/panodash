@@ -11,6 +11,7 @@ A paid hosted bridge sells custody and operations, not exclusive dashboard featu
 - the store interface, including the refresh lease that lets several instances share one store, and the conformance checks for implementations of it;
 - the optional `authorizeSession` policy seam, the extension redirect allowlist, readiness and metrics hooks, and upstream revocation on disconnect;
 - the provider-neutral `activation_required` response and UI;
+- protocol v2: PKCE-bound connection, and pairing with an operator account through `approvePairing`, `denyPairing`, and `readPairing`;
 - security fixes that affect the shared OAuth or session implementation.
 
 ## Kept in private service repositories
@@ -23,6 +24,17 @@ A paid hosted bridge sells custody and operations, not exclusive dashboard featu
 - administrative and support tools;
 - aggregate operational analytics limited to service and connection activity.
 
-The hosted service should import or build on the open bridge core and inject private storage and authorization implementations. Everything it needs is a parameter of `createBridgeHandler`: a `Store`, `authorizeSession`, `allowedExtensionRedirects`, `readinessCheck`, `onError`, and `onEvent`. `revokeSession` gives its cleanup jobs the same teardown that disconnect uses. It should not maintain a fork of the OAuth protocol logic, and the extension must treat it as an ordinary user-selected bridge URL.
+The hosted service should import or build on the open bridge core and inject private storage and authorization implementations. Everything it needs is a parameter of `createBridgeHandler`: a `Store`, `authorizeSession`, `pairing`, `allowedExtensionRedirects`, `readinessCheck`, `onError`, and `onEvent`. `revokeSession` gives its cleanup jobs the same teardown that disconnect uses. It should not maintain a fork of the OAuth protocol logic, and the extension must treat it as an ordinary user-selected bridge URL.
+
+## How an account is linked to a connection
+
+The extension has no account system and must not grow one. A hosted bridge instead sets `pairing.verificationUrl` to a page on its own site. For each new connection the extension asks the bridge for a pairing, opens that page in an ordinary tab, and shows a short code. The page authenticates the user however the operator likes, shows the same code, and after an explicit confirmation calls `approvePairing(deps, token, subject)` with its own reference to the account. The bridge stores that `subject` on the session and passes it to `authorizeSession` on every token request, which is where a lapsed subscription is refused.
+
+The page is the operator's responsibility and belongs in the private repository. It must:
+
+- authenticate the user itself; the token in the URL only identifies the pairing;
+- show `userCode` from `readPairing` and tell the user to continue only if the extension shows the same code, since a link to this page can be sent to someone else;
+- approve from a CSRF-protected `POST`, never on page load;
+- send `Referrer-Policy: no-referrer` and keep the token out of its logs and analytics.
 
 Panodash remains MIT-licensed. Competing operators may host the code, but the trademark policy governs use of the Panodash name and visual identity.

@@ -50,9 +50,11 @@ A provider appears in `GET /v1/providers` only when both credentials are set. Th
 | --- | --- |
 | `GET /healthz` | Liveness check. Never rate limited. |
 | `GET /readyz` | Readiness check for load balancers. The reference bridge has no external dependency, so it always answers `200`. |
-| `GET /v1/providers` | Lists configured providers. |
-| `POST /v1/auth/:provider/start` | Starts an OAuth connection. |
-| `GET /v1/auth/:provider/callback` | Completes the provider callback. |
+| `GET /v1/providers` | Lists configured providers and the protocol versions served. |
+| `POST /v1/auth/:provider/start` | Starts an OAuth connection (protocol v1). |
+| `POST /v2/auth/:provider/start` | Starts an OAuth connection bound to a PKCE challenge (protocol v2). |
+| `GET /v1/auth/:provider/callback` | Completes the provider callback, for both versions. |
+| `POST /v2/auth/complete` | Exchanges the one-time code and PKCE verifier for the session handle. |
 | `POST /v1/token` | Exchanges a session handle for an access token. |
 | `DELETE /v1/session` | Deletes the session and refresh token, then revokes the authorization at the provider. |
 
@@ -60,6 +62,10 @@ Either the start or token endpoint may return HTTP `402` with
 `code: "activation_required"` and an HTTPS `activationUrl`. This optional,
 operator-neutral extension is specified in
 [the v1 protocol](../../docs/bridge-protocol.md).
+
+The reference bridge serves protocol v1 and v2 without pairing: there is no
+account to pair with. `POST /v2/pairings` exists only on a bridge whose
+operator configures `pairing` in `@panodash/bridge-core`.
 
 The token endpoint answers `503` with `Retry-After` when a provider is
 unavailable. The session is kept; only a provider's rejection of the refresh

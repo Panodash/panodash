@@ -1,10 +1,14 @@
 export {
+  approvePairing,
   clientAddress,
   createBridgeHandler,
   createBridgeServer,
+  DEFAULT_PAIRING_TTL_MS,
   DEFAULT_REFRESH_LEASE_TTL_MS,
   DEFAULT_REFRESH_WAIT_TIMEOUT_MS,
+  denyPairing,
   isAllowedExtensionRedirect,
+  readPairing,
   revokeSession,
   type AuthFailureReason,
   type BridgeConfig,
@@ -13,6 +17,8 @@ export {
   type BridgeEventListener,
   type BridgeHandler,
   type BridgeRoute,
+  type PairingConfig,
+  type PairingView,
   type RefreshOptions,
   type RevokeSessionResult,
   type SessionAuthorizer,
@@ -31,6 +37,7 @@ export {
   type TokenSet,
 } from './providers.js';
 export type {
+  PairingRecord,
   PendingRecord,
   SessionRecord,
   Store,

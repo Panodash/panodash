@@ -1,9 +1,10 @@
 /**
  * Session store for the Panodash auth bridge.
  *
- * Two tables:
+ * Three tables:
  * - sessions: session id -> refresh token custody for one connection.
- * - pending:  OAuth state -> the in-flight consent flow it belongs to.
+ * - pending:  OAuth state or one-time code -> the connect flow in flight.
+ * - pairings: pairing id -> a connect attempt awaiting account approval.
  *
  * Default is in-memory; pass a file path to persist as JSON. The file
  * contains refresh tokens in plaintext — operators must keep it private
@@ -24,6 +25,7 @@ import {
 } from 'node:fs';
 import { dirname } from 'node:path';
 import type {
+  PairingRecord,
   PendingRecord,
   SessionRecord,
   Store,
@@ -32,7 +34,11 @@ import type {
 interface StoreData {
   sessions: Record<string, SessionRecord>;
   pending: Record<string, PendingRecord>;
+  pairings: Record<string, PairingRecord>;
 }
+
+/** What a pending record written before `expiresAt` existed was given. */
+const LEGACY_PENDING_TTL_MS = 10 * 60 * 1000;
 
 /** The store file exists but cannot be trusted. Never carries file contents. */
 export class StoreCorruptError extends Error {
@@ -72,17 +78,31 @@ function load(filePath: string): StoreData | null {
   if (!isRecord(parsed)) throw new StoreCorruptError(filePath, 'does not hold a store object');
   const sessions = parsed.sessions ?? {};
   const pending = parsed.pending ?? {};
-  if (!isRecord(sessions) || !isRecord(pending)) {
-    throw new StoreCorruptError(filePath, 'has a malformed sessions or pending table');
+  // Absent in files written before pairing existed.
+  const pairings = parsed.pairings ?? {};
+  if (!isRecord(sessions) || !isRecord(pending) || !isRecord(pairings)) {
+    throw new StoreCorruptError(filePath, 'has a malformed sessions, pending, or pairings table');
   }
   for (const record of Object.values(sessions)) {
     if (!isRecord(record) || typeof record.provider !== 'string' || typeof record.refreshToken !== 'string') {
       throw new StoreCorruptError(filePath, 'holds a malformed session record');
     }
   }
+  for (const record of Object.values(pending)) {
+    if (!isRecord(record) || typeof record.createdAt !== 'number') {
+      throw new StoreCorruptError(filePath, 'holds a malformed pending record');
+    }
+    if (typeof record.expiresAt !== 'number') record.expiresAt = record.createdAt + LEGACY_PENDING_TTL_MS;
+  }
+  for (const record of Object.values(pairings)) {
+    if (!isRecord(record) || typeof record.status !== 'string' || typeof record.expiresAt !== 'number') {
+      throw new StoreCorruptError(filePath, 'holds a malformed pairing record');
+    }
+  }
   return {
     sessions: sessions as Record<string, SessionRecord>,
     pending: pending as Record<string, PendingRecord>,
+    pairings: pairings as Record<string, PairingRecord>,
   };
 }
 
@@ -105,7 +125,7 @@ function syncDirectory(dir: string): void {
 }
 
 export function createStore(filePath?: string): Store {
-  let data: StoreData = { sessions: {}, pending: {} };
+  let data: StoreData = { sessions: {}, pending: {}, pairings: {} };
   /** Refresh leases live in memory only: this store has a single owner
    * process, and a lease never needs to outlive it. */
   const leases = new Map<string, { leaseId: string; until: number }>();
@@ -135,6 +155,18 @@ export function createStore(filePath?: string): Store {
       throw err;
     }
     syncDirectory(dir);
+  }
+
+  function resolvePairing(
+    id: string,
+    at: number,
+    resolution: { status: 'approved'; subject: string } | { status: 'denied' },
+  ): boolean {
+    const record = own(data.pairings, id);
+    if (!record || record.status !== 'pending' || record.expiresAt <= at) return false;
+    data.pairings[id] = { ...record, ...resolution };
+    save();
+    return true;
   }
 
   if (filePath) {
@@ -193,13 +225,29 @@ export function createStore(filePath?: string): Store {
       }
       return record;
     },
-    prunePending: async (ttlMs) => {
-      const cutoff = Date.now() - ttlMs;
+    putPairing: async (id, record) => {
+      data.pairings[id] = record;
+      save();
+    },
+    getPairing: async (id) => own(data.pairings, id),
+    approvePairing: async (id, subject, at) => resolvePairing(id, at, { status: 'approved', subject }),
+    denyPairing: async (id, at) => resolvePairing(id, at, { status: 'denied' }),
+    takePairing: async (id) => {
+      const record = own(data.pairings, id);
+      if (record) {
+        delete data.pairings[id];
+        save();
+      }
+      return record;
+    },
+    pruneExpired: async (cutoff) => {
       let dirty = false;
-      for (const [state, record] of Object.entries(data.pending)) {
-        if (record.createdAt < cutoff) {
-          delete data.pending[state];
-          dirty = true;
+      for (const table of [data.pending, data.pairings]) {
+        for (const [key, record] of Object.entries(table)) {
+          if (record.expiresAt <= cutoff) {
+            delete table[key];
+            dirty = true;
+          }
         }
       }
       if (dirty) save();

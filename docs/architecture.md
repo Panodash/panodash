@@ -69,6 +69,8 @@ Refreshes are serialized per session, because providers such as WHOOP retire a r
 
 The bridge is a trust boundary: its operator can mint access tokens for stored sessions. It must run behind HTTPS and protect its store. See [self-hosting.md](self-hosting.md).
 
+A connection is made in one of two ways. In protocol v1 the bridge hands the extension a session handle when the flow starts. In v2 the extension proves with a PKCE verifier that it started the flow before it receives the handle, so the handle never appears in a URL, and a bridge may first require the connection to be paired with an operator account in a normal tab. Provider consent always happens in Chrome's auth window, whose result can only reach an extension redirect the bridge accepts.
+
 The extension-to-bridge contract is documented in [bridge-protocol.md](bridge-protocol.md). The reference server permits an optional, provider-neutral session authorization hook, but defaults to unrestricted self-hosted operation. Hosted billing and account systems remain outside this repository; see [hosted-bridge.md](hosted-bridge.md).
 
 ## Testing and releases

@@ -18,17 +18,58 @@ export interface SessionRecord {
    * provider's deauthorization notice to a session. */
   providerUserId?: string;
   /** Opaque reference to whoever the operator says owns this session, as
-   * returned by `authorizeSession`. The bridge stores and echoes it; it
-   * never interprets it. */
+   * returned by `authorizeSession` or given to `approvePairing`. The bridge
+   * stores and echoes it; it never interprets it. */
   subject?: string;
 }
 
+/**
+ * A connect flow in progress. One record type covers both steps of it:
+ *
+ * - while the user is at the provider, keyed by the OAuth `state`;
+ * - in protocol v2, after the provider callback, keyed by a hash of the
+ *   one-time code the extension redeems (`stage: 'complete'`).
+ *
+ * The bridge decides the keys; a store treats them as opaque.
+ */
 export interface PendingRecord {
   session: string;
   provider: string;
   extensionRedirect: string;
   createdAt: number;
+  /** The bridge rejects the record after this time; `pruneExpired`
+   * removes it. */
+  expiresAt: number;
   subject?: string;
+  /** Protocol v2: the PKCE S256 challenge whose verifier redeems the
+   * one-time code. Its presence marks a v2 flow. */
+  codeChallenge?: string;
+  /** Protocol v2: id of the pairing this flow consumes when it yields a
+   * session. */
+  pairing?: string;
+  stage?: 'complete';
+}
+
+/**
+ * Protocol v2: links one extension connect attempt to an operator account.
+ * The extension creates it, the operator's account page approves or denies
+ * it, and the connect flow that follows consumes it.
+ *
+ * The id a pairing is stored under is a hash; neither the handle the
+ * extension holds nor the token in the verification URL can be recovered
+ * from the store.
+ */
+export interface PairingRecord {
+  provider: string;
+  codeChallenge: string;
+  /** Short code shown by the extension and by the operator's page, so the
+   * user can tell that both are the same connect attempt. */
+  userCode: string;
+  status: 'pending' | 'approved' | 'denied';
+  /** Set on approval. */
+  subject?: string;
+  createdAt: number;
+  expiresAt: number;
 }
 
 export interface Store {
@@ -61,8 +102,26 @@ export interface Store {
   /** Clear the lease if `leaseId` holds it; otherwise do nothing. */
   releaseRefreshLease(id: string, leaseId: string): Promise<void>;
 
-  putPending(state: string, record: PendingRecord): Promise<void>;
-  /** Single-use: returns and removes the pending record. */
-  takePending(state: string): Promise<PendingRecord | undefined>;
-  prunePending(ttlMs: number): Promise<void>;
+  putPending(key: string, record: PendingRecord): Promise<void>;
+  /** Single-use: atomically returns and removes the pending record, so of
+   * any number of concurrent callers at most one gets it. */
+  takePending(key: string): Promise<PendingRecord | undefined>;
+
+  putPairing(id: string, record: PairingRecord): Promise<void>;
+  getPairing(id: string): Promise<PairingRecord | undefined>;
+  /**
+   * Atomically mark a pairing approved for `subject`, only if it is still
+   * `pending` and `expiresAt` is later than `at`. Returns whether this call
+   * approved it. A pairing is resolved once: approving or denying an
+   * already resolved pairing changes nothing and returns `false`.
+   */
+  approvePairing(id: string, subject: string, at: number): Promise<boolean>;
+  /** The same, marking it denied. */
+  denyPairing(id: string, at: number): Promise<boolean>;
+  /** Single-use: atomically returns and removes the pairing. */
+  takePairing(id: string): Promise<PairingRecord | undefined>;
+
+  /** Remove pending records and pairings whose `expiresAt` is at or before
+   * `cutoff`. Housekeeping only: the bridge checks expiry itself. */
+  pruneExpired(cutoff: number): Promise<void>;
 }

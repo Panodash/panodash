@@ -4,8 +4,10 @@ export type BridgeRoute =
   | 'health'
   | 'ready'
   | 'providers'
+  | 'pairing'
   | 'start'
   | 'callback'
+  | 'complete'
   | 'token'
   | 'session'
   | 'other';
@@ -15,7 +17,12 @@ export type AuthFailureReason =
   | 'provider_error'
   | 'exchange_failed'
   | 'no_refresh_token'
-  | 'store_failed';
+  | 'store_failed'
+  /** The pairing behind a v2 flow was used or removed before it finished. */
+  | 'pairing_unavailable'
+  /** The extension did not redeem its one-time code in time. */
+  | 'code_expired'
+  | 'verifier_mismatch';
 
 /**
  * What an operator needs for metrics and alerts. By construction an event
@@ -24,8 +31,11 @@ export type AuthFailureReason =
  */
 export type BridgeEvent =
   | { type: 'request'; route: BridgeRoute; method: string; status: number; durationMs: number }
-  | { type: 'auth_started'; provider: string }
-  | { type: 'auth_completed'; provider: string }
+  | { type: 'pairing_created'; provider: string }
+  | { type: 'auth_started'; provider: string; protocol: 1 | 2 }
+  /** The extension holds a session: at the callback in protocol v1, when
+   * it redeems its one-time code in v2. */
+  | { type: 'auth_completed'; provider: string; protocol: 1 | 2 }
   | { type: 'auth_failed'; provider: string; reason: AuthFailureReason }
   | { type: 'authorization_denied'; provider: string; phase: 'start' | 'token'; status: number }
   | { type: 'token_served'; provider: string; source: 'cache' | 'refresh' }

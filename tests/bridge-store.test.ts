@@ -4,6 +4,7 @@ import { mkdtempSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import type { SessionRecord } from '@panodash/bridge-core';
+import { assertStoreConformance, storeConformanceChecks } from '@panodash/bridge-core/testing';
 import { closeGracefully, createApp } from '../apps/bridge/src/app.ts';
 import { ConfigError, loadConfig } from '../apps/bridge/src/config.ts';
 import { createStore, StoreCorruptError } from '../apps/bridge/src/store.ts';
@@ -91,6 +92,41 @@ describe('JSON session store', () => {
   });
 });
 
+describe('store conformance: the reference JSON store', () => {
+  let dir = '';
+  let files = 0;
+
+  beforeEach(() => {
+    dir = mkdtempSync(join(tmpdir(), 'panodash-conformance-'));
+  });
+
+  afterEach(() => {
+    rmSync(dir, { recursive: true, force: true });
+  });
+
+  describe('in memory', () => {
+    it.each(storeConformanceChecks)('$name', (check) => check.run(() => createStore()));
+  });
+
+  describe('file backed', () => {
+    it.each(storeConformanceChecks)('$name', (check) =>
+      check.run(() => createStore(join(dir, `sessions-${(files += 1)}.json`))),
+    );
+  });
+
+  it('names the failing check when a store breaks the contract', async () => {
+    const broken = () => ({
+      ...createStore(),
+      // Hands the lease to everyone, as a non-atomic read-then-write would.
+      acquireRefreshLease: async () => true,
+    });
+    await expect(assertStoreConformance(broken)).rejects.toThrow(
+      'Store conformance failed: grants the refresh lease to exactly one of several concurrent claimants',
+    );
+    await expect(assertStoreConformance(() => createStore())).resolves.toBeUndefined();
+  });
+});
+
 describe('reference bridge configuration', () => {
   const base = { WHOOP_CLIENT_ID: 'cid', WHOOP_CLIENT_SECRET: 'sec' };
 
@@ -100,6 +136,7 @@ describe('reference bridge configuration', () => {
       baseUrl: 'http://localhost:8787',
       storeFile: undefined,
       trustProxy: undefined,
+      allowedExtensionRedirects: undefined,
       warnings: [],
     });
   });
@@ -132,9 +169,28 @@ describe('reference bridge configuration', () => {
 
   it('warns about production settings that silently degrade the service', () => {
     const { warnings } = loadConfig({ ...base, BRIDGE_BASE_URL: 'https://bridge.example.com' });
-    expect(warnings).toHaveLength(2);
+    expect(warnings).toHaveLength(3);
     expect(warnings[0]).toMatch(/BRIDGE_STORE_FILE/);
     expect(warnings[1]).toMatch(/BRIDGE_TRUST_PROXY/);
+    expect(warnings[2]).toMatch(/BRIDGE_ALLOWED_EXTENSION_REDIRECTS/);
+  });
+
+  it('reads the extension allowlist as ids or origins', () => {
+    const id = 'abcdefghijklmnop'.repeat(2);
+    expect(
+      loadConfig({
+        ...base,
+        BRIDGE_ALLOWED_EXTENSION_REDIRECTS: `${id}, https://${'b'.repeat(32)}.chromiumapp.org/ ,http://localhost:5173`,
+      }).allowedExtensionRedirects,
+    ).toEqual([
+      `https://${id}.chromiumapp.org`,
+      `https://${'b'.repeat(32)}.chromiumapp.org`,
+      'http://localhost:5173',
+    ]);
+    expect(loadConfig({ ...base, BRIDGE_ALLOWED_EXTENSION_REDIRECTS: ' , ' }).allowedExtensionRedirects).toBeUndefined();
+    for (const bad of ['not-an-id', 'https://example.com/path', 'http://example.com', `https://${id}.chromiumapp.org/cb`]) {
+      expect(() => loadConfig({ ...base, BRIDGE_ALLOWED_EXTENSION_REDIRECTS: bad })).toThrow(ConfigError);
+    }
   });
 
   it('refuses to build the app on a corrupt store', () => {

@@ -1,6 +1,6 @@
 {
   "name": "@panodash/bridge-core",
-  "version": "0.7.1",
+  "version": "0.8.0",
   "description": "Provider-neutral OAuth bridge protocol and adapters for Panodash-compatible bridges.",
   "type": "module",
   "license": "MIT",
@@ -34,6 +34,10 @@
     "./store": {
       "types": "./dist/store.d.ts",
       "import": "./dist/store.js"
+    },
+    "./testing": {
+      "types": "./dist/testing.d.ts",
+      "import": "./dist/testing.js"
     }
   },
   "main": "./dist/index.js",

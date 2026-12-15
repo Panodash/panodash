@@ -1,8 +1,5 @@
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { createServer, type Server } from 'node:http';
-import type { AddressInfo } from 'node:net';
 import {
-  createBridgeServer,
   isAllowedExtensionRedirect,
   loadProviders,
   type Store,
@@ -13,50 +10,7 @@ import {
   parseBridgeActivationRequired,
   parseBridgeCallback,
 } from '@panodash/core/bridge';
-
-const EXT_REDIRECT = `https://${'a'.repeat(32)}.chromiumapp.org/`;
-
-/** Fake WHOOP token endpoint: first call issues AT1/RT1, refreshes issue AT2… */
-function mockProvider() {
-  let exchanges = 0;
-  let refreshes = 0;
-  const server = createServer((req, res) => {
-    let body = '';
-    req.on('data', (c: Buffer) => (body += c.toString()));
-    req.on('end', () => {
-      const params = new URLSearchParams(body);
-      const grant = params.get('grant_type');
-      res.setHeader('Content-Type', 'application/json');
-      if (grant === 'authorization_code') {
-        exchanges += 1;
-        res.end(JSON.stringify({ access_token: 'AT1', refresh_token: 'RT1', expires_in: 3600 }));
-      } else if (grant === 'refresh_token') {
-        refreshes += 1;
-        if (params.get('refresh_token') === 'DEAD') {
-          res.statusCode = 400;
-          res.end(JSON.stringify({ error: 'invalid_grant' }));
-          return;
-        }
-        res.end(
-          JSON.stringify({ access_token: `AT${refreshes + 1}`, refresh_token: `RT${refreshes + 1}`, expires_in: 3600 }),
-        );
-      } else {
-        res.statusCode = 400;
-        res.end(JSON.stringify({ error: 'bad grant' }));
-      }
-    });
-  });
-  return { server, counts: () => ({ exchanges, refreshes }) };
-}
-
-function listen(server: Server): Promise<string> {
-  return new Promise((resolve) => {
-    server.listen(0, '127.0.0.1', () => {
-      const { port } = server.address() as AddressInfo;
-      resolve(`http://127.0.0.1:${port}`);
-    });
-  });
-}
+import { EXT_REDIRECT, listen, mockProvider, startBridge } from './helpers/bridge.ts';
 
 describe('auth bridge', () => {
   const provider = mockProvider();
@@ -89,20 +43,13 @@ describe('auth bridge', () => {
     },
   };
   let bridgeUrl = '';
-  let bridge: Server;
+  let closeBridge: () => Promise<void>;
   let activationPhase: 'start' | 'token' | null = null;
 
   beforeAll(async () => {
     const providerUrl = await listen(provider.server);
-    // Bind once to discover a free port, close fully, then start the real
-    // bridge on that port so baseUrl matches what it listens on.
-    const probe = createServer();
-    const probeUrl = await listen(probe);
-    const port = Number(new URL(probeUrl).port);
-    await new Promise<void>((resolve) => probe.close(() => resolve()));
-    bridgeUrl = `http://127.0.0.1:${port}`;
-    bridge = createBridgeServer({
-      baseUrl: bridgeUrl,
+    const bridge = await startBridge((baseUrl) => ({
+      baseUrl,
       providers: loadProviders({
         WHOOP_CLIENT_ID: 'cid',
         WHOOP_CLIENT_SECRET: 'sec',
@@ -120,15 +67,14 @@ describe('auth bridge', () => {
             }
           : { authorized: true };
       },
-    });
-    await new Promise<void>((resolve) => {
-      bridge.listen(port, '127.0.0.1', () => resolve());
-    });
+    }));
+    bridgeUrl = bridge.url;
+    closeBridge = bridge.close;
   });
 
-  afterAll(() => {
-    bridge.close();
-    provider.server.close();
+  afterAll(async () => {
+    await closeBridge();
+    provider.close();
   });
 
   let session = '';

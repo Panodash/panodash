@@ -19,6 +19,18 @@ All responses are JSON unless an OAuth callback redirects to the extension. JSON
 
 Session handles are bearer credentials. Implementations must generate high-entropy, unguessable values, avoid logging them, and return `401`, `404`, or `410` when the extension must discard a connection.
 
+## Temporary failures
+
+`401`, `404`, and `410` are the only statuses that end a connection. A bridge that cannot answer for a reason unrelated to the user's grant must use a different status so the extension keeps the session:
+
+| Status | Meaning | Client behavior |
+| --- | --- | --- |
+| `429` | The client is rate limited. `Retry-After` gives the wait in seconds. | Keep the session; retry later. |
+| `503` | The provider is unreachable, slow, or throttling, or the bridge is temporarily unable to refresh. May carry `Retry-After` and `"code": "provider_unavailable"`. | Keep the session; retry later. |
+| other `5xx` | The bridge failed. | Keep the session; retry later. |
+
+A bridge must delete a session and answer `401` only when the provider rejects the refresh token itself. Error bodies carry a fixed, human-readable `error`; they must not echo provider responses or internal error text.
+
 ## Optional activation response
 
 A bridge may require operator-neutral account activation before starting OAuth or issuing a token. Either `POST /v1/auth/:provider/start` or `POST /v1/token` may return:

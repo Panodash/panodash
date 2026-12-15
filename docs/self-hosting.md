@@ -29,12 +29,73 @@ docker build -f apps/bridge/Dockerfile -t panodash-bridge .
 docker run --restart unless-stopped -p 8787:8787 \
   -e BRIDGE_BASE_URL=https://bridge.example.com \
   -e BRIDGE_STORE_FILE=/data/sessions.json \
+  -e BRIDGE_TRUST_PROXY=1 \
   -e WHOOP_CLIENT_ID=... \
   -e WHOOP_CLIENT_SECRET=... \
   -v panodash-bridge-data:/data \
   panodash-bridge
 ```
 
-Terminate TLS at a reverse proxy, forward only to the bridge's private port, and monitor `GET /healthz`. Back up the session store as a secret. Rotating provider client secrets does not remove stored refresh tokens; revoking a provider app or deleting the store invalidates connections.
+The container runs as an unprivileged user (uid 1000). The image owns `/data`, so a new named volume is writable; a bind mount or platform disk must be writable by uid 1000, or the bridge refuses to start.
+
+Terminate TLS at a reverse proxy, forward only to the bridge's private port, and monitor `GET /healthz`. Rotating provider client secrets does not remove stored refresh tokens; revoking a provider app or deleting the store invalidates connections.
 
 Provider-specific variables and endpoints are listed in [../apps/bridge/README.md](../apps/bridge/README.md).
+
+## Startup checks
+
+The bridge checks its configuration before it listens and exits non-zero with a `Refusing to start:` line when:
+
+- `BRIDGE_BASE_URL` is not `https` (plain `http` is accepted only for localhost);
+- a provider has a client ID without its secret, or no provider is configured;
+- `PORT` or `BRIDGE_TRUST_PROXY` cannot be parsed;
+- the session store exists but is unreadable, truncated, or not a valid store;
+- the session store's directory cannot be written.
+
+A damaged store is never replaced with an empty one. Restore it from a backup, or move it aside deliberately to start with no sessions.
+
+## The session store
+
+`BRIDGE_STORE_FILE` is a single JSON file. Three properties follow from that:
+
+- **One instance only.** The file belongs to exactly one bridge process. Two instances sharing it would overwrite each other's refresh tokens. Do not scale the reference bridge horizontally; use a database-backed `Store` for that.
+- **Plaintext tokens.** Refresh tokens in the file are readable by the bridge process and by anyone with access to the disk or a shell on the host. Disk encryption at rest protects a stolen disk, not a compromised host. Tell the people who connect through your bridge who operates it.
+- **Atomic writes.** Each change is written to a temporary file, synced, and renamed over the store, so the file on disk is always a complete store, including while the bridge is running.
+
+### Backup and restore
+
+Because the file is replaced atomically, copying it at any moment yields a consistent backup. Copy it off the host on a schedule, encrypt the copy, and treat it as the secret it is.
+
+To restore: stop the bridge, put the file back with mode `0600` and the bridge's user as owner, then start the bridge. Test this once before you rely on it.
+
+A backup ages quickly for providers that rotate refresh tokens. WHOOP issues a new refresh token on every refresh and retires the previous one, so a restored backup revives only the sessions that have not refreshed since it was taken; the rest must reconnect from the extension.
+
+## Running behind a reverse proxy
+
+Rate limiting is per client address. Behind a proxy the bridge sees only the proxy's address, so every user would share one bucket of 60 requests per minute. Set `BRIDGE_TRUST_PROXY` to tell the bridge where the real client address is:
+
+| Value | Meaning |
+| --- | --- |
+| a number, such as `1` | The count of proxies you control in front of the bridge. The client is that entry counted from the right of `X-Forwarded-For`. |
+| a header name, such as `cf-connecting-ip` | A single-valued header that your edge always overwrites. |
+
+Entries to the left of your own proxies in `X-Forwarded-For` are supplied by the client and can be forged, which is why the bridge counts from the right and never trusts the first entry. To find the count for a platform, log one request's `X-Forwarded-For` and count the entries from your real address to the end.
+
+Platforms that front services with Cloudflare, Render among them, reject or overwrite a client-supplied `CF-Connecting-IP`, so `BRIDGE_TRUST_PROXY=cf-connecting-ip` is the simplest correct setting there. Confirm it against your own service before relying on it.
+
+Leave the variable unset only when clients reach the bridge directly.
+
+## Deploying on a platform with a persistent disk
+
+- Run exactly one instance, on a paid plan that does not sleep or lose its disk.
+- Mount the disk at the directory that holds `BRIDGE_STORE_FILE`, for example `/data`.
+- Point the platform's health check at `/healthz`. It reports process liveness only and is never rate limited.
+- Expect a short outage on every deploy: a disk can be attached to one instance at a time, so the platform stops the old instance before it starts the new one.
+- Let the platform send `SIGTERM`. The bridge stops accepting connections, finishes in-flight requests for up to ten seconds, and exits `0`.
+- Deploy only commits that passed CI.
+
+## When a provider is unavailable
+
+A provider outage, timeout, or throttling does not disconnect anyone. The bridge keeps the session, answers `503` with `Retry-After`, and the extension shows a retryable error while keeping the last values on screen. A session is deleted only when the provider rejects the refresh token itself, which is the one case where reconnecting is the fix.
+
+Provider calls time out after eight seconds. Failures the bridge hides from clients are written to its log as one line with the route and the error name and message; tokens, authorization codes, and provider response bodies are never logged.

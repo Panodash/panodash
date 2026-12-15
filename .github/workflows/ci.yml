@@ -20,9 +20,35 @@ jobs:
       - run: npm ci
       - run: npm run typecheck
       - run: npm test
+      # The root typecheck resolves bridge-core from source; this compiles it
+      # the way the published package and the Docker image do.
+      - run: npm run build --workspace @panodash/bridge-core
       - run: npm run build
       - uses: actions/upload-artifact@v4
         with:
           name: panodash-extension
           path: apps/extension/dist
           if-no-files-found: error
+
+  bridge-image:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build the bridge image
+        run: docker build -f apps/bridge/Dockerfile -t panodash-bridge .
+      - name: Smoke-test the image
+        run: |
+          docker run -d --name bridge -p 8787:8787 \
+            -e WHOOP_CLIENT_ID=ci -e WHOOP_CLIENT_SECRET=ci \
+            -e BRIDGE_STORE_FILE=/data/sessions.json -v bridge-data:/data \
+            panodash-bridge
+          for attempt in $(seq 1 20); do
+            if curl --fail --silent --output /dev/null http://127.0.0.1:8787/healthz; then break; fi
+            sleep 1
+          done
+          curl --fail --silent --show-error http://127.0.0.1:8787/v1/providers
+          docker stop bridge
+          test "$(docker inspect -f '{{.State.ExitCode}}' bridge)" = "0"
+      - name: Show bridge logs
+        if: failure()
+        run: docker logs bridge

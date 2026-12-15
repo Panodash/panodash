@@ -35,6 +35,16 @@ export class BridgeActivationRequiredError extends Error {
   }
 }
 
+/** The bridge (or the provider behind it) could not answer right now. The
+ * stored session is still good, so callers must not ask the user to
+ * reconnect; the next refresh simply tries again. */
+export class BridgeUnavailableError extends Error {
+  constructor(message = 'The auth bridge is temporarily unavailable — Panodash will retry') {
+    super(message);
+    this.name = 'BridgeUnavailableError';
+  }
+}
+
 export function parseBridgeActivationRequired(
   body: Record<string, unknown>,
 ): BridgeActivationRequiredError | null {
@@ -176,7 +186,8 @@ export function parseBridgeCallback(
 /**
  * A fresh provider access token via the bridge, or null when the widget
  * needs (re)connecting. Cached locally until near expiry; the bridge
- * refreshes upstream on its side.
+ * refreshes upstream on its side. Throws `BridgeUnavailableError` when the
+ * bridge cannot answer but the session is still valid.
  */
 export async function bridgeAccessToken(widgetId: string): Promise<string | null> {
   const record = await getBridgeConnection(widgetId);
@@ -184,29 +195,37 @@ export async function bridgeAccessToken(widgetId: string): Promise<string | null
   if (record.accessToken && record.expiresAt && Date.now() < record.expiresAt - 30_000) {
     return record.accessToken;
   }
+  let reply: { status: number; body: Record<string, unknown> };
   try {
-    const { status, body } = await bridgeFetch(record.url, '/v1/token', {
+    reply = await bridgeFetch(record.url, '/v1/token', {
       method: 'POST',
       body: JSON.stringify({ session: record.session }),
     });
-    const activation = parseBridgeActivationRequired(body);
-    if (activation) throw activation;
-    if (status === 401 || status === 404 || status === 410) {
-      await clearBridgeConnection(widgetId);
-      return null;
-    }
-    if (status !== 200 || typeof body.accessToken !== 'string') return null;
-    await storageSet(key(widgetId), {
-      ...record,
-      accessToken: body.accessToken,
-      expiresAt: Number(body.expiresAt) || Date.now() + 5 * 60 * 1000,
-    } satisfies BridgeConnection);
-    return body.accessToken;
-  } catch (err) {
-    if (err instanceof BridgeActivationRequiredError) throw err;
+  } catch {
     // Bridge unreachable — keep the session; it may come back.
+    throw new BridgeUnavailableError();
+  }
+  const { status, body } = reply;
+  const activation = parseBridgeActivationRequired(body);
+  if (activation) throw activation;
+  // Only these statuses mean the session is gone for good.
+  if (status === 401 || status === 404 || status === 410) {
+    await clearBridgeConnection(widgetId);
     return null;
   }
+  if (status !== 200 || typeof body.accessToken !== 'string') {
+    throw new BridgeUnavailableError(
+      status === 429
+        ? 'The auth bridge is rate limiting this browser — Panodash will retry'
+        : undefined,
+    );
+  }
+  await storageSet(key(widgetId), {
+    ...record,
+    accessToken: body.accessToken,
+    expiresAt: Number(body.expiresAt) || Date.now() + 5 * 60 * 1000,
+  } satisfies BridgeConnection);
+  return body.accessToken;
 }
 
 /** Drop the locally cached access token so the next call refetches. */

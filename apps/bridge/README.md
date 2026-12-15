@@ -33,19 +33,20 @@ docker run -p 8787:8787 \
 
 | Variable | Purpose |
 | --- | --- |
-| `BRIDGE_BASE_URL` | Public HTTPS origin used to construct OAuth callbacks. |
+| `BRIDGE_BASE_URL` | Public HTTPS origin used to construct OAuth callbacks. Plain `http` is accepted only for localhost. |
 | `PORT` | HTTP listen port; defaults to `8787`. |
-| `BRIDGE_STORE_FILE` | Optional JSON session store. Without it, sessions are in memory. |
+| `BRIDGE_STORE_FILE` | Optional JSON session store. Without it, sessions are in memory and a restart disconnects everyone. |
+| `BRIDGE_TRUST_PROXY` | Where to find the client address behind a reverse proxy: a proxy count or a header name. Unset means clients connect directly. |
 | `WHOOP_CLIENT_ID`, `WHOOP_CLIENT_SECRET` | Enables WHOOP. |
 | `WITHINGS_CLIENT_ID`, `WITHINGS_CLIENT_SECRET` | Enables Withings. |
 
-A provider appears in `GET /v1/providers` only when both credentials are set. See [self-hosting](../../docs/self-hosting.md) for production deployment guidance.
+A provider appears in `GET /v1/providers` only when both credentials are set. The bridge refuses to start on an invalid configuration or a damaged session store rather than run in a degraded state. See [self-hosting](../../docs/self-hosting.md) for production deployment guidance, including the single-instance rule, backups, and proxy settings.
 
 ## API
 
 | Endpoint | Purpose |
 | --- | --- |
-| `GET /healthz` | Liveness check. |
+| `GET /healthz` | Liveness check. Never rate limited. |
 | `GET /v1/providers` | Lists configured providers. |
 | `POST /v1/auth/:provider/start` | Starts an OAuth connection. |
 | `GET /v1/auth/:provider/callback` | Completes the provider callback. |
@@ -56,6 +57,10 @@ Either the start or token endpoint may return HTTP `402` with
 `code: "activation_required"` and an HTTPS `activationUrl`. This optional,
 operator-neutral extension is specified in
 [the v1 protocol](../../docs/bridge-protocol.md).
+
+The token endpoint answers `503` with `Retry-After` when a provider is
+unavailable. The session is kept; only a provider's rejection of the refresh
+token itself deletes it and answers `401`.
 
 ## Hosted operator seam
 
@@ -89,4 +94,4 @@ this hook, all valid sessions are authorized exactly as before.
 
 ## Trust model
 
-The operator can mint access tokens for sessions stored by the bridge. Run it behind HTTPS, protect the session store as a secret, restrict filesystem permissions, and disclose who operates the instance. Sessions and OAuth states use high-entropy random values; states are single-use and expire after ten minutes.
+The operator can mint access tokens for sessions stored by the bridge. Run it behind HTTPS, protect the session store as a secret, restrict filesystem permissions, and disclose who operates the instance. The JSON store holds refresh tokens in plaintext and must be owned by a single bridge process. Sessions and OAuth states use high-entropy random values; states are single-use and expire after ten minutes.

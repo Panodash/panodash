@@ -34,7 +34,7 @@ describe('JSON session store', () => {
 
   it('creates the file on first run so an unwritable location fails at startup', () => {
     createStore(file);
-    expect(JSON.parse(readFileSync(file, 'utf8'))).toEqual({ sessions: {}, pending: {} });
+    expect(JSON.parse(readFileSync(file, 'utf8'))).toEqual({ sessions: {}, pending: {}, pairings: {} });
 
     writeFileSync(join(dir, 'not-a-directory'), 'x');
     expect(() => createStore(join(dir, 'not-a-directory', 'sessions.json'))).toThrow();
@@ -48,6 +48,7 @@ describe('JSON session store', () => {
       provider: 'whoop',
       extensionRedirect: 'http://localhost/',
       createdAt: Date.now(),
+      expiresAt: Date.now() + 60_000,
     });
     await store.touchSession!('s1', 1_800_000_000_000);
 
@@ -66,11 +67,29 @@ describe('JSON session store', () => {
     ['a non-object root', '[]'],
     ['a malformed table', '{"sessions":[]}'],
     ['a malformed session record', '{"sessions":{"s1":{"provider":"whoop"}}}'],
+    ['a malformed pairing record', '{"pairings":{"p1":{"provider":"whoop"}}}'],
   ])('refuses to start on %s and leaves the file untouched', (_label, contents) => {
     createStore(file);
     writeFileSync(file, contents);
     expect(() => createStore(file)).toThrow(StoreCorruptError);
     expect(readFileSync(file, 'utf8')).toBe(contents);
+  });
+
+  it('opens a store written before pairing and expiry timestamps existed', async () => {
+    createStore(file);
+    const createdAt = Date.now();
+    writeFileSync(
+      file,
+      JSON.stringify({
+        sessions: { s1: record },
+        pending: { state1: { session: 's2', provider: 'whoop', extensionRedirect: 'http://localhost/', createdAt } },
+      }),
+    );
+    const store = createStore(file);
+    expect(await store.getSession('s1')).toEqual(record);
+    expect(await store.getPairing('anything')).toBeUndefined();
+    // The ten minutes such a record was always given.
+    expect((await store.takePending('state1'))?.expiresAt).toBe(createdAt + 10 * 60 * 1000);
   });
 
   it('does not echo store contents in the corruption error', () => {

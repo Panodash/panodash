@@ -263,7 +263,7 @@ describe('mounting, readiness, and events', () => {
 
   it('serves the protocol through a handler inside another server', async () => {
     expect(await (await fetch(`${url}/operator/status`)).text()).toBe('operator route');
-    expect(await (await fetch(`${url}/v1/providers`)).json()).toEqual({ providers: ['whoop'] });
+    expect(await (await fetch(`${url}/v1/providers`)).json()).toMatchObject({ providers: ['whoop'] });
     expect((await fetch(`${url}/nope`)).status).toBe(404);
   });
 
@@ -330,8 +330,8 @@ describe('mounting, readiness, and events', () => {
       expect(event.type === 'request' && event.durationMs >= 0).toBe(true);
     }
     expect(events.filter((event) => event.type !== 'request')).toEqual([
-      { type: 'auth_started', provider: 'whoop' },
-      { type: 'auth_completed', provider: 'whoop' },
+      { type: 'auth_started', provider: 'whoop', protocol: 1 },
+      { type: 'auth_completed', provider: 'whoop', protocol: 1 },
       { type: 'token_served', provider: 'whoop', source: 'cache' },
       { type: 'token_served', provider: 'whoop', source: 'refresh' },
       // The reference mock has no developer API here, so revocation fails.

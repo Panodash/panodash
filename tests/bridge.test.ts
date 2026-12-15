@@ -49,9 +49,29 @@ describe('auth bridge', () => {
       await defer();
       return backingStore.takePending(state);
     },
-    prunePending: async (ttlMs) => {
+    putPairing: async (id, record) => {
       await defer();
-      await backingStore.prunePending(ttlMs);
+      await backingStore.putPairing(id, record);
+    },
+    getPairing: async (id) => {
+      await defer();
+      return backingStore.getPairing(id);
+    },
+    approvePairing: async (id, subject, at) => {
+      await defer();
+      return backingStore.approvePairing(id, subject, at);
+    },
+    denyPairing: async (id, at) => {
+      await defer();
+      return backingStore.denyPairing(id, at);
+    },
+    takePairing: async (id) => {
+      await defer();
+      return backingStore.takePairing(id);
+    },
+    pruneExpired: async (cutoff) => {
+      await defer();
+      await backingStore.pruneExpired(cutoff);
     },
   };
   let bridgeUrl = '';
@@ -96,7 +116,7 @@ describe('auth bridge', () => {
     const health = await fetch(`${bridgeUrl}/healthz`).then((r) => r.json());
     expect(health).toEqual({ ok: true });
     const providers = await fetch(`${bridgeUrl}/v1/providers`).then((r) => r.json());
-    expect(providers).toEqual({ providers: ['whoop'] });
+    expect(providers).toEqual({ providers: ['whoop'], protocols: [1, 2], pairing: 'none' });
   });
 
   it('supports a provider-neutral activation requirement before OAuth', async () => {

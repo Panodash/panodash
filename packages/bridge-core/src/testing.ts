@@ -13,7 +13,7 @@
  */
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
-import type { PendingRecord, SessionRecord, Store } from './store.js';
+import type { PairingRecord, PendingRecord, SessionRecord, Store } from './store.js';
 
 export type StoreFactory = () => Store | Promise<Store>;
 
@@ -42,6 +42,19 @@ function pending(overrides: Partial<PendingRecord> = {}): PendingRecord {
     provider: 'whoop',
     extensionRedirect: 'https://abcdefghijklmnopabcdefghijklmnop.chromiumapp.org/',
     createdAt: Date.now(),
+    expiresAt: Date.now() + 600_000,
+    ...overrides,
+  };
+}
+
+function pairing(overrides: Partial<PairingRecord> = {}): PairingRecord {
+  return {
+    provider: 'whoop',
+    codeChallenge: 'E9Melhoa2OwvFrEMTJguCHaoeK1t8URWbuGJSstw-cM',
+    userCode: 'BCDF-2345',
+    status: 'pending',
+    createdAt: Date.now(),
+    expiresAt: Date.now() + 600_000,
     ...overrides,
   };
 }
@@ -78,7 +91,12 @@ export const storeConformanceChecks: StoreConformanceCheck[] = [
     async run(makeStore) {
       const store = await makeStore();
       const state = randomUUID();
-      const record = pending({ subject: 'account-7' });
+      const record = pending({
+        subject: 'account-7',
+        codeChallenge: 'E9Melhoa2OwvFrEMTJguCHaoeK1t8URWbuGJSstw-cM',
+        pairing: 'pairing-id',
+        stage: 'complete',
+      });
       await store.putPending(state, record);
       assert.deepEqual({ ...(await store.takePending(state)) }, record);
       assert.equal(await store.takePending(state), undefined);
@@ -96,15 +114,88 @@ export const storeConformanceChecks: StoreConformanceCheck[] = [
     },
   },
   {
-    name: 'prunes only pending records older than the TTL',
+    name: 'prunes only pending records and pairings that expired by the cutoff',
     async run(makeStore) {
       const store = await makeStore();
-      const [stale, fresh] = [randomUUID(), randomUUID()];
-      await store.putPending(stale, pending({ createdAt: Date.now() - 60_000 }));
-      await store.putPending(fresh, pending());
-      await store.prunePending(30_000);
+      const now = Date.now();
+      const [stale, fresh, stalePairing, freshPairing] = [randomUUID(), randomUUID(), randomUUID(), randomUUID()];
+      await store.putPending(stale, pending({ expiresAt: now - 60_000 }));
+      await store.putPending(fresh, pending({ expiresAt: now - 10_000 }));
+      await store.putPairing(stalePairing, pairing({ expiresAt: now - 60_000 }));
+      await store.putPairing(freshPairing, pairing({ expiresAt: now - 10_000 }));
+      const id = randomUUID();
+      await store.putSession(id, session());
+      // The cutoff, not the clock, decides: the bridge prunes with a grace.
+      await store.pruneExpired(now - 30_000);
       assert.equal(await store.takePending(stale), undefined);
       assert.ok(await store.takePending(fresh));
+      assert.equal(await store.getPairing(stalePairing), undefined);
+      assert.ok(await store.getPairing(freshPairing));
+      assert.ok(await store.getSession(id));
+    },
+  },
+  {
+    name: 'stores a pairing and returns it exactly once when taken',
+    async run(makeStore) {
+      const store = await makeStore();
+      const id = randomUUID();
+      assert.equal(await store.getPairing(id), undefined);
+      const record = pairing();
+      await store.putPairing(id, record);
+      assert.deepEqual({ ...(await store.getPairing(id)) }, record);
+      const taken = await Promise.all(Array.from({ length: 10 }, () => store.takePairing(id)));
+      assert.equal(taken.filter(Boolean).length, 1);
+      assert.equal(await store.getPairing(id), undefined);
+    },
+  },
+  {
+    name: 'approves a pending pairing once and records the subject',
+    async run(makeStore) {
+      const store = await makeStore();
+      const id = randomUUID();
+      const record = pairing();
+      await store.putPairing(id, record);
+      const approvals = await Promise.all(
+        Array.from({ length: 10 }, (_, i) => store.approvePairing(id, `account-${i}`, Date.now())),
+      );
+      assert.equal(approvals.filter(Boolean).length, 1);
+      const stored = await store.getPairing(id);
+      assert.equal(stored?.status, 'approved');
+      assert.equal(stored?.subject, `account-${approvals.indexOf(true)}`);
+      assert.deepEqual({ ...stored, status: 'pending', subject: undefined }, { ...record, subject: undefined });
+      // Resolved is final.
+      assert.equal(await store.denyPairing(id, Date.now()), false);
+      assert.equal((await store.getPairing(id))?.status, 'approved');
+    },
+  },
+  {
+    name: 'denies a pending pairing once, and never approves it afterwards',
+    async run(makeStore) {
+      const store = await makeStore();
+      const id = randomUUID();
+      await store.putPairing(id, pairing());
+      assert.equal(await store.denyPairing(id, Date.now()), true);
+      assert.equal(await store.denyPairing(id, Date.now()), false);
+      assert.equal(await store.approvePairing(id, 'account-7', Date.now()), false);
+      const stored = await store.getPairing(id);
+      assert.equal(stored?.status, 'denied');
+      assert.equal(stored?.subject, undefined);
+    },
+  },
+  {
+    name: 'refuses to resolve a pairing that is unknown or past its expiry',
+    async run(makeStore) {
+      const store = await makeStore();
+      const id = randomUUID();
+      const expiresAt = Date.now() + 600_000;
+      await store.putPairing(id, pairing({ expiresAt }));
+      // `at` is the clock the store must use, so this is exact.
+      assert.equal(await store.approvePairing(id, 'account-7', expiresAt), false);
+      assert.equal(await store.denyPairing(id, expiresAt + 1), false);
+      assert.equal((await store.getPairing(id))?.status, 'pending');
+      assert.equal(await store.approvePairing(id, 'account-7', expiresAt - 1), true);
+      assert.equal(await store.approvePairing(randomUUID(), 'account-7', Date.now()), false);
+      assert.equal(await store.denyPairing(randomUUID(), Date.now()), false);
     },
   },
   {

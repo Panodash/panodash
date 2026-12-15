@@ -21,6 +21,7 @@ import {
   bridgeActivationSnapshot,
   connectViaBridge,
   invalidateBridgeAccess,
+  type BridgeConnectOutcome,
 } from '@panodash/core/bridge';
 import { StatTile } from '@panodash/ui/StatTile';
 import { ConnectPrompt } from '@panodash/ui/ConnectPrompt';
@@ -86,10 +87,9 @@ export function pickWhoopValue(records: WhoopRecord[], field: string): number | 
   return undefined;
 }
 
-export async function connectWhoop(instance: WidgetInstance): Promise<void> {
+export async function connectWhoop(instance: WidgetInstance): Promise<BridgeConnectOutcome | void> {
   if ((instance.config as unknown as WhoopConfig).connector === 'bridge') {
-    await connectViaBridge(instance.id, 'whoop');
-    return;
+    return connectViaBridge(instance.id, 'whoop');
   }
   const clientId = String(instance.config.clientId ?? '').trim();
   const clientSecret = String(instance.config.clientSecret ?? '').trim();
@@ -209,7 +209,12 @@ function WhoopWidget({ instance, snapshot, samples, refresh }: WidgetComponentPr
   const spec = WHOOP_METRICS[config.metric] ?? WHOOP_METRICS.recovery;
   if (snapshot?.errorCode === 'auth') {
     return (
-      <ConnectPrompt service="WHOOP" onConnect={() => connectWhoop(instance)} onConnected={refresh} />
+      <ConnectPrompt
+        service="WHOOP"
+        onConnect={() => connectWhoop(instance)}
+        onConnected={refresh}
+        pairingFor={config.connector === 'bridge' ? instance.id : undefined}
+      />
     );
   }
   return (

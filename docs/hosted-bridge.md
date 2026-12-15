@@ -37,4 +37,6 @@ The page is the operator's responsibility and belongs in the private repository.
 - approve from a CSRF-protected `POST`, never on page load;
 - send `Referrer-Policy: no-referrer` and keep the token out of its logs and analytics.
 
+To see the whole flow without a provider account or a hosted service, run `npm run bridge:pairing-demo` and point an unpacked build of the extension at `http://localhost:8787`. `scripts/pairing-demo-bridge.ts` is a bridge with pairing on, a stand-in operator page, and a fake WHOOP. Its page skips every requirement above and is for development only.
+
 Panodash remains MIT-licensed. Competing operators may host the code, but the trademark policy governs use of the Panodash name and visual identity.

@@ -71,6 +71,8 @@ The bridge is a trust boundary: its operator can mint access tokens for stored s
 
 A connection is made in one of two ways. In protocol v1 the bridge hands the extension a session handle when the flow starts. In v2 the extension proves with a PKCE verifier that it started the flow before it receives the handle, so the handle never appears in a URL, and a bridge may first require the connection to be paired with an operator account in a normal tab. Provider consent always happens in Chrome's auth window, whose result can only reach an extension redirect the bridge accepts.
 
+The extension side is `packages/core/src/bridge.ts`. It reads `GET /v1/providers` and uses v2 when the bridge advertises it, v1 otherwise. The durable `bridge:<widgetId>` record in `chrome.storage.local` holds only the bridge URL, provider, and session handle. The provider access token is cached in `chrome.storage.session`, and so is a pairing that is waiting for the user, which is how a new tab resumes a connect attempt another tab started. Token requests run under a per-widget Web Lock, so open tabs and the service worker make one `/v1/token` call between them.
+
 The extension-to-bridge contract is documented in [bridge-protocol.md](bridge-protocol.md). The reference server permits an optional, provider-neutral session authorization hook, but defaults to unrestricted self-hosted operation. Hosted billing and account systems remain outside this repository; see [hosted-bridge.md](hosted-bridge.md).
 
 ## Testing and releases

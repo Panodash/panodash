@@ -25,6 +25,10 @@ export interface Store {
   getSession(id: string): Promise<SessionRecord | undefined>;
   putSession(id: string, record: SessionRecord): Promise<void>;
   deleteSession(id: string): Promise<void>;
+  /** Optional: record activity without rewriting the token fields, so a
+   * concurrent refresh can never be overwritten by a stale copy. Without
+   * it the bridge re-reads and re-writes the whole record. */
+  touchSession?(id: string, at: number): Promise<void>;
   putPending(state: string, record: PendingRecord): Promise<void>;
   /** Single-use: returns and removes the pending record. */
   takePending(state: string): Promise<PendingRecord | undefined>;

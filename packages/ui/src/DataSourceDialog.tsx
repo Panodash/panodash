@@ -106,17 +106,21 @@ export function DataSourceDialog({
   }
 
   function disconnectAccount(account: AccountConnection) {
-    if (
-      !window.confirm(
-        `Disconnect ${account.title}? The widget stays on your dashboard and can reconnect from its tile.`,
-      )
-    ) {
+    const affected = account.shared
+      ? (account.usedBy ?? []).map((usage) => usage.widgetId)
+      : [account.widgetId];
+    const message = account.shared
+      ? affected.length > 0
+        ? `Disconnect shared ${account.title} account? ${affected.length} widget${affected.length === 1 ? '' : 's'} using it (${account.usedBy!.map((usage) => usage.title).join(', ')}) will need to reconnect.`
+        : `Remove the unused shared ${account.title} connection?`
+      : `Disconnect ${account.title}? The widget stays on your dashboard and can reconnect from its tile.`;
+    if (!window.confirm(message)) {
       return;
     }
     void run(async () => {
       await clearTokens(account.widgetId);
       await disconnectBridge(account.widgetId);
-    }, [account.widgetId]);
+    }, affected);
   }
 
   return (
@@ -248,8 +252,8 @@ export function DataSourceDialog({
           <section className="data-source-section">
             <h3>Account connections</h3>
             <p className="form-help">
-              Per-widget authorizations from an OAuth consent flow. Reconnect from the widget
-              itself.
+              Shared service authorizations and per-widget OAuth consent sessions. Reconnect from
+              the widget itself.
             </p>
             {accounts.length === 0 ? (
               <p className="data-source-empty">No widget has completed a consent flow.</p>
@@ -260,13 +264,23 @@ export function DataSourceDialog({
                     <div className="data-source-head">
                       <span className="data-source-name">{account.title}</span>
                       <span className="data-source-status connected">
-                        {account.kinds.includes('bridge') ? 'Via bridge' : 'Connected'}
+                        {account.shared
+                          ? account.kinds.includes('bridge')
+                            ? 'Shared · Via bridge'
+                            : 'Shared'
+                          : account.kinds.includes('bridge')
+                            ? 'Via bridge'
+                            : 'Connected'}
                       </span>
                     </div>
                     <p className="data-source-meta">
-                      {account.installed
-                        ? account.providerName
-                        : 'The widget is gone; this authorization outlived it.'}
+                      {account.shared
+                        ? account.usedBy && account.usedBy.length > 0
+                          ? `Used by ${account.usedBy.map((usage) => usage.title).join(', ')}.`
+                          : 'No widget uses this shared connection — safe to disconnect.'
+                        : account.installed
+                          ? account.providerName
+                          : 'The widget is gone; this authorization outlived it.'}
                       {account.bridgeUrl && ` · ${account.bridgeProvider} at ${account.bridgeUrl}`}
                     </p>
                     <div className="data-source-actions">

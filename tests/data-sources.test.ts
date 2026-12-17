@@ -182,6 +182,59 @@ describe('collectAccountConnections', () => {
     );
     expect(entries.map((entry) => entry.widgetId)).toEqual(['w1', 'w-removed']);
   });
+
+  it('tracks shared service-level account connections and excludes separate-account widgets', () => {
+    const sheets = provider('google-sheets', 'Google Sheets', { auth: 'confidential' });
+    const sharedA: WidgetInstance = {
+      id: 'w-a',
+      type: 'google-sheets',
+      title: 'MRR',
+      size: { w: 1, h: 1 },
+      config: { accountScope: 'shared' },
+    };
+    const sharedB: WidgetInstance = {
+      id: 'w-b',
+      type: 'google-sheets',
+      title: 'Churn',
+      size: { w: 1, h: 1 },
+      config: {},
+    };
+    const separate: WidgetInstance = {
+      id: 'w-sep',
+      type: 'google-sheets',
+      title: 'Personal Sheet',
+      size: { w: 1, h: 1 },
+      config: { accountScope: 'separate' },
+    };
+
+    const entries = collectAccountConnections(
+      [sheets],
+      [sharedA, sharedB, separate],
+      [],
+      [
+        { widgetId: 'service:google-sheets', url: 'https://bridge.example.com', provider: 'google-sheets' },
+        { widgetId: 'w-sep', url: 'https://bridge.example.com', provider: 'google-sheets' },
+      ],
+    );
+    const sharedEntry = entries.find((entry) => entry.widgetId === 'service:google-sheets');
+    expect(sharedEntry).toMatchObject({
+      title: 'Google Sheets',
+      providerName: 'Google Sheets',
+      shared: true,
+      installed: true,
+      kinds: ['bridge'],
+      usedBy: [
+        { widgetId: 'w-a', title: 'MRR' },
+        { widgetId: 'w-b', title: 'Churn' },
+      ],
+    });
+    const separateEntry = entries.find((entry) => entry.widgetId === 'w-sep');
+    expect(separateEntry).toMatchObject({
+      title: 'Personal Sheet',
+      installed: true,
+    });
+    expect(separateEntry?.shared).toBeUndefined();
+  });
 });
 
 describe('widgetTitle', () => {

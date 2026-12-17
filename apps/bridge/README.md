@@ -41,6 +41,9 @@ docker run -p 8787:8787 \
 | `WHOOP_CLIENT_ID`, `WHOOP_CLIENT_SECRET` | Enables WHOOP. |
 | `WHOOP_IDENTIFY_USERS` | Set to `true` to store each connection's WHOOP user ID. Adds the `read:profile` scope to the consent screen. Off by default. |
 | `WITHINGS_CLIENT_ID`, `WITHINGS_CLIENT_SECRET` | Enables Withings. |
+| `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET` | Enables the 7 non-restricted Google services (`google-sheets`, `google-analytics`, `google-search-console`, `google-calendar`, `youtube`, `google-ads`, `google-play`). Register `<BRIDGE_BASE_URL>/v1/auth/<provider>/callback` for each enabled provider in Google Cloud Console. |
+| `GOOGLE_SERVICES` | Optional comma-separated allowlist of Google provider IDs to expose (e.g. `google-sheets,google-analytics`). Self-hosted operators can include `gmail` here to opt into Gmail on their shared Google client. |
+| `GMAIL_CLIENT_ID`, `GMAIL_CLIENT_SECRET` | Optional dedicated Google OAuth client for `gmail` (`gmail.readonly` is a restricted scope requiring separate CASA Tier 2 review on public bridges). |
 
 A provider appears in `GET /v1/providers` only when both credentials are set. The bridge refuses to start on an invalid configuration or a damaged session store rather than run in a degraded state. See [self-hosting](../../docs/self-hosting.md) for production deployment guidance, including the single-instance rule, backups, and proxy settings.
 

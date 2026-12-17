@@ -28,9 +28,12 @@ export {
 } from './server.js';
 export {
   DEFAULT_PROVIDER_TIMEOUT_MS,
+  GOOGLE_PROVIDER_IDS,
+  GOOGLE_PROVIDER_SPECS,
   loadProviders,
   ProviderError,
   type BridgeProvider,
+  type GoogleProviderSpec,
   type ProviderErrorKind,
   type ProviderOptions,
   type RevokeInput,

@@ -66,6 +66,32 @@ export function storageSubscribe(fn: Listener): () => void {
 
 const SETTINGS_KEY = 'settings';
 
+/** A store build sets `VITE_PANODASH_DEFAULT_BRIDGE_URL`. An empty or
+ * missing value leaves the extension with no bridge, which is the
+ * self-hosted and GitHub-release build. */
+export function bakedBridgeUrl(raw: string | undefined): string | undefined {
+  if (typeof raw !== 'string') return undefined;
+  const value = raw.trim();
+  return value === '' ? undefined : value;
+}
+
+/** A saved dashboard does not inherit a store build's preselected bridge.
+ * Missing settings use `fallback`. A saved object with no `bridgeUrl`
+ * means the person removed it, or the profile predates the field. */
+export function resolveBridgeUrl(
+  stored: object | undefined,
+  fallback: string | undefined,
+): string | undefined {
+  if (!stored) return fallback;
+  if (!Object.prototype.hasOwnProperty.call(stored, 'bridgeUrl')) return undefined;
+  const value = (stored as { bridgeUrl?: unknown }).bridgeUrl;
+  return typeof value === 'string' ? bakedBridgeUrl(value) : undefined;
+}
+
+const defaultBridgeUrl = bakedBridgeUrl(
+  (import.meta.env as { VITE_PANODASH_DEFAULT_BRIDGE_URL?: string }).VITE_PANODASH_DEFAULT_BRIDGE_URL,
+);
+
 export const DEFAULT_SETTINGS: DashboardSettings = {
   version: 1,
   theme: 'system',
@@ -86,6 +112,7 @@ export const DEFAULT_SETTINGS: DashboardSettings = {
       config: { location: '', unit: 'celsius' },
     },
   ],
+  ...(defaultBridgeUrl ? { bridgeUrl: defaultBridgeUrl } : {}),
 };
 
 function normalizeSettings(stored?: Partial<DashboardSettings>): DashboardSettings {
@@ -101,6 +128,7 @@ function normalizeSettings(stored?: Partial<DashboardSettings>): DashboardSettin
     ...DEFAULT_SETTINGS,
     ...stored,
     colors,
+    bridgeUrl: resolveBridgeUrl(stored, undefined),
   };
 }
 

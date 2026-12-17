@@ -17,6 +17,8 @@ jobs:
         with:
           node-version: 24
           cache: npm
+      - name: Check the tag matches the product version
+        run: node scripts/check-versions.mjs --tag "$GITHUB_REF_NAME"
       - run: npm ci
       - run: npm run typecheck
       - run: npm test

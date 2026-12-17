@@ -14,6 +14,7 @@
     "build:extension": "npm run build --workspace @panodash/extension",
     "typecheck": "tsc --noEmit",
     "test": "vitest run --config vitest.config.ts",
+    "check:versions": "node scripts/check-versions.mjs",
     "bridge": "npm run start --workspace @panodash/bridge",
     "bridge:pairing-demo": "npm run build --workspace @panodash/bridge-core && node --experimental-strip-types scripts/pairing-demo-bridge.ts",
     "icons": "npm run icons --workspace @panodash/extension",

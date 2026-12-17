@@ -9,7 +9,7 @@ Panodash ships as one open-source Chrome extension. Paid hosting sells operation
 | Extension + third-party bridge | extension plus a disclosed community or commercial operator | Terms, price, and token custody are set by that operator |
 | Extension + Panodash hosted bridge | the unchanged extension plus a Panodash-operated bridge URL | Paid convenience for provider registrations, uptime, API costs, and secure token custody |
 
-All modes keep metric payloads in the extension. A bridge handles OAuth credentials and token exchange, not dashboard data. The extension must treat every bridge as a user-selected URL and must not grant the Panodash-hosted service privileged behavior.
+All modes keep metric payloads in the extension. A bridge handles OAuth credentials and token exchange, not dashboard data. The extension must treat every bridge as a user-selected URL and must not grant the Panodash-hosted service privileged behavior. A Chrome Web Store build may ship with a default bridge URL already filled in. The person can replace or remove it, and the extension has no other special path for the Panodash-hosted bridge.
 
 ## Open-core commitment
 

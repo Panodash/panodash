@@ -18,6 +18,7 @@ npm run dev
 Before submitting a pull request, run:
 
 ```bash
+npm run check:versions
 npm run typecheck
 npm test
 npm run build
@@ -49,4 +50,4 @@ Never commit credentials, refresh tokens, exported personal history, or producti
 
 ## Pull requests
 
-Keep changes focused and explain user-visible behavior, privacy impact, and verification. Update `CHANGELOG.md` for notable changes. Screenshots are expected for interface changes. By contributing, you agree that your contribution is licensed under the repository's MIT License.
+Keep changes focused and explain user-visible behavior, privacy impact, and verification. Add notable changes under `### Product` or `### @panodash/bridge-core` in the `## Unreleased` section of `CHANGELOG.md`. Leave version fields unchanged; they move only when a release is cut with `node scripts/bump-version.mjs`. Screenshots are expected for interface changes. By contributing, you agree that your contribution is licensed under the repository's MIT License.

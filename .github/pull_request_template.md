@@ -13,7 +13,7 @@ Describe the user-visible outcome and the workspace boundaries affected.
 - [ ] `npm test`
 - [ ] `npm run build`
 - [ ] UI changes were tested as an unpacked extension
-- [ ] Notable changes were added to `CHANGELOG.md`
+- [ ] Notable changes were added under the right `## Unreleased` subsection in `CHANGELOG.md`, and version fields were left unchanged
 
 ## Screenshots
 

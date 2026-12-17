@@ -366,10 +366,140 @@ function makeWithings(env: Env, timeoutMs: number): BridgeProvider | null {
   };
 }
 
+export interface GoogleProviderSpec {
+  id: string;
+  scope: string;
+  /** Isolated providers (e.g. Gmail's restricted scope) are only enabled by
+   * their own dedicated credentials, or when explicitly listed in
+   * `GOOGLE_SERVICES`. */
+  isolated?: boolean;
+}
+
+export const GOOGLE_PROVIDER_SPECS: readonly GoogleProviderSpec[] = [
+  { id: 'google-sheets', scope: 'https://www.googleapis.com/auth/spreadsheets.readonly' },
+  { id: 'google-analytics', scope: 'https://www.googleapis.com/auth/analytics.readonly' },
+  { id: 'google-search-console', scope: 'https://www.googleapis.com/auth/webmasters.readonly' },
+  { id: 'google-calendar', scope: 'https://www.googleapis.com/auth/calendar.events.readonly' },
+  { id: 'gmail', scope: 'https://www.googleapis.com/auth/gmail.readonly', isolated: true },
+  {
+    id: 'youtube',
+    scope: 'https://www.googleapis.com/auth/youtube.readonly https://www.googleapis.com/auth/yt-analytics.readonly',
+  },
+  { id: 'google-ads', scope: 'https://www.googleapis.com/auth/adwords' },
+  {
+    id: 'google-play',
+    scope: 'https://www.googleapis.com/auth/playdeveloperreporting https://www.googleapis.com/auth/androidpublisher',
+  },
+];
+
+export const GOOGLE_PROVIDER_IDS: readonly string[] = GOOGLE_PROVIDER_SPECS.map((spec) => spec.id);
+
+function parseGoogleServices(raw: string | undefined): Set<string> | null {
+  const entries = (raw ?? '')
+    .split(',')
+    .map((entry) => entry.trim())
+    .filter(Boolean);
+  return entries.length > 0 ? new Set(entries) : null;
+}
+
+function makeGoogleProvider(
+  spec: GoogleProviderSpec,
+  creds: { clientId: string; clientSecret: string },
+  env: Env,
+  timeoutMs: number,
+): BridgeProvider {
+  const authUrl = env.GOOGLE_AUTH_URL ?? 'https://accounts.google.com/o/oauth2/v2/auth';
+  const tokenUrl = env.GOOGLE_TOKEN_URL ?? 'https://oauth2.googleapis.com/token';
+  const revokeUrl = env.GOOGLE_REVOKE_URL ?? 'https://oauth2.googleapis.com/revoke';
+
+  return {
+    id: spec.id,
+    buildAuthUrl: ({ redirectUri, state }) =>
+      `${authUrl}?` +
+      new URLSearchParams({
+        response_type: 'code',
+        client_id: creds.clientId,
+        redirect_uri: redirectUri,
+        scope: spec.scope,
+        state,
+        access_type: 'offline',
+        prompt: 'consent',
+        include_granted_scopes: 'false',
+      }),
+    exchangeCode: async ({ code, redirectUri }) =>
+      standardTokens(
+        await formPost(
+          tokenUrl,
+          {
+            grant_type: 'authorization_code',
+            code,
+            client_id: creds.clientId,
+            client_secret: creds.clientSecret,
+            redirect_uri: redirectUri,
+          },
+          timeoutMs,
+        ),
+      ),
+    refresh: async ({ refreshToken }) =>
+      standardTokens(
+        await formPost(
+          tokenUrl,
+          {
+            grant_type: 'refresh_token',
+            refresh_token: refreshToken,
+            client_id: creds.clientId,
+            client_secret: creds.clientSecret,
+          },
+          timeoutMs,
+        ),
+      ),
+    revoke: async (input) => {
+      const reply = await formPost(revokeUrl, { token: input.refreshToken }, timeoutMs);
+      if (reply.status >= 200 && reply.status < 300) return;
+      // Google answers HTTP 400 with `invalid_token` when the grant was
+      // already expired or revoked — which satisfies the revoke contract.
+      if (reply.status === 400 && reply.json?.error === 'invalid_token') return;
+      throw new ProviderError('transient', `Google revocation failed (HTTP ${reply.status})`);
+    },
+  };
+}
+
+function loadGoogleProviders(env: Env, timeoutMs: number): BridgeProvider[] {
+  const shared =
+    env.GOOGLE_CLIENT_ID && env.GOOGLE_CLIENT_SECRET
+      ? { clientId: env.GOOGLE_CLIENT_ID, clientSecret: env.GOOGLE_CLIENT_SECRET }
+      : null;
+  const gmail =
+    env.GMAIL_CLIENT_ID && env.GMAIL_CLIENT_SECRET
+      ? { clientId: env.GMAIL_CLIENT_ID, clientSecret: env.GMAIL_CLIENT_SECRET }
+      : null;
+  const allowlist = parseGoogleServices(env.GOOGLE_SERVICES);
+  const loaded: BridgeProvider[] = [];
+
+  for (const spec of GOOGLE_PROVIDER_SPECS) {
+    if (spec.id === 'gmail') {
+      if (gmail) {
+        loaded.push(makeGoogleProvider(spec, gmail, env, timeoutMs));
+      } else if (shared && allowlist?.has('gmail')) {
+        loaded.push(makeGoogleProvider(spec, shared, env, timeoutMs));
+      }
+      continue;
+    }
+    if (!shared) continue;
+    if (allowlist && !allowlist.has(spec.id)) continue;
+    loaded.push(makeGoogleProvider(spec, shared, env, timeoutMs));
+  }
+  return loaded;
+}
+
 export function loadProviders(env: Env, options: ProviderOptions = {}): Map<string, BridgeProvider> {
   const timeoutMs = options.timeoutMs ?? DEFAULT_PROVIDER_TIMEOUT_MS;
   const providers = new Map<string, BridgeProvider>();
-  for (const provider of [makeWhoop(env, timeoutMs), makeWithings(env, timeoutMs)]) {
+  for (const provider of [
+    makeWhoop(env, timeoutMs),
+    makeWithings(env, timeoutMs),
+    ...loadGoogleProviders(env, timeoutMs),
+  ]) {
     if (provider) providers.set(provider.id, provider);
   }
   return providers;

@@ -16,9 +16,28 @@ export interface OAuthTokens {
   refreshToken?: string;
   /** Epoch ms after which the access token should be refreshed. */
   expiresAt: number;
+  /** Optional OAuth client credentials used when minting this grant, so
+   *  multiple widgets sharing a service-level own-app connection can refresh
+   *  without repeating credentials in every widget's config. */
+  clientId?: string;
+  clientSecret?: string;
 }
 
 const hasIdentity = typeof chrome !== 'undefined' && !!chrome.identity;
+
+export const SERVICE_CREDENTIAL_PREFIX = 'service:';
+
+/** Credential slot shared by every widget of one OAuth service. */
+export function serviceCredentialKey(providerId: string): string {
+  return `${SERVICE_CREDENTIAL_PREFIX}${providerId}`;
+}
+
+/** Provider id behind a shared service credential slot, or null for a per-widget key. */
+export function parseServiceCredentialKey(key: string): string | null {
+  return key.startsWith(SERVICE_CREDENTIAL_PREFIX)
+    ? key.slice(SERVICE_CREDENTIAL_PREFIX.length) || null
+    : null;
+}
 
 export function oauthKey(widgetId: string): string {
   return `oauth:${widgetId}`;

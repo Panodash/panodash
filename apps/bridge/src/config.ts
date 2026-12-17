@@ -4,7 +4,7 @@
  * configuration fails in ways that only show up as broken connections.
  */
 import { resolve } from 'node:path';
-import type { TrustProxy } from '@panodash/bridge-core';
+import { GOOGLE_PROVIDER_IDS, type TrustProxy } from '@panodash/bridge-core';
 
 export type Env = Record<string, string | undefined>;
 
@@ -30,7 +30,10 @@ const LOOPBACK_HOSTS = new Set(['localhost', '127.0.0.1', '[::1]']);
 const PROVIDER_CREDENTIALS = [
   ['WHOOP_CLIENT_ID', 'WHOOP_CLIENT_SECRET'],
   ['WITHINGS_CLIENT_ID', 'WITHINGS_CLIENT_SECRET'],
+  ['GOOGLE_CLIENT_ID', 'GOOGLE_CLIENT_SECRET'],
+  ['GMAIL_CLIENT_ID', 'GMAIL_CLIENT_SECRET'],
 ] as const;
+const KNOWN_GOOGLE_SERVICES = new Set(GOOGLE_PROVIDER_IDS);
 
 function parsePort(raw: string | undefined): number {
   if (raw === undefined || raw === '') return 8787;
@@ -113,9 +116,17 @@ export function loadConfig(env: Env): BridgeAppConfig {
     }
     if (env[idKey]) configured += 1;
   }
+  if (env.GOOGLE_SERVICES) {
+    const unknown = env.GOOGLE_SERVICES.split(',')
+      .map((entry) => entry.trim())
+      .filter((entry) => entry && !KNOWN_GOOGLE_SERVICES.has(entry));
+    if (unknown.length > 0) {
+      throw new ConfigError(`GOOGLE_SERVICES contains unknown Google provider(s): ${unknown.join(', ')}`);
+    }
+  }
   if (configured === 0) {
     throw new ConfigError(
-      'No providers configured. Set e.g. WHOOP_CLIENT_ID + WHOOP_CLIENT_SECRET (see apps/bridge/README.md)',
+      'No providers configured. Set e.g. GOOGLE_CLIENT_ID + GOOGLE_CLIENT_SECRET or WHOOP_CLIENT_ID + WHOOP_CLIENT_SECRET (see apps/bridge/README.md)',
     );
   }
 

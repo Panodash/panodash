@@ -20,6 +20,10 @@ The bridge stores the provider refresh token, and an access token when the provi
 
 Some providers require their own identifier for the connected account in order to revoke access. Withings returns that identifier with every token. WHOOP exposes it only through a profile permission, which this service leaves off unless that permission is deliberately enabled. The bridge does not store the person's name or email from the provider.
 
+## Google API integrations
+
+The hosted bridge holds only encrypted Google OAuth refresh and access tokens for the Google services the user explicitly connects. It never receives, proxies, caches, or inspects Google Sheets, Analytics, Search Console, Calendar, Gmail, YouTube, Ads, or Play Console data—all API calls run directly from the user's Chrome extension to Google. Use and transfer of information received from Google APIs adheres to the [Google API Services User Data Policy](https://developers.google.com/terms/api-services-user-data-policy), including the Limited Use requirements. Disconnecting a Google service deletes the stored session immediately and revokes the OAuth token at Google.
+
 ## Store builds
 
 A Chrome Web Store build may open with a Panodash bridge URL already filled in. One listing uses the production bridge. A separate unlisted listing uses the development bridge. Either URL can be replaced or removed in the extension. Removing it stops new connections to that bridge. The extension does not treat these bridges differently from a bridge the person typed in.

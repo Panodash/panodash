@@ -46,6 +46,15 @@ A paid or community bridge may require activation using a link supplied by that 
 
 Exports can contain personal metric history and should be handled as sensitive files. Share payloads are sanitized to exclude known credential fields, but users should review custom widget configuration before publishing it.
 
+## Google API Services User Data Policy
+
+Panodash's use and transfer of information received from Google APIs adheres to the [Google API Services User Data Policy](https://developers.google.com/terms/api-services-user-data-policy), including the Limited Use requirements.
+
+- Google widgets fetch data directly from Google APIs inside the user's browser and store snapshots only in local extension storage.
+- Neither the extension nor any bridge sends Google user data to third-party analytics, advertising networks, or AI models.
+- Each Google service requests only the minimal scope required for that widget (`spreadsheets.readonly`, `analytics.readonly`, `webmasters.readonly`, `calendar.events.readonly`, `gmail.readonly`, `youtube.readonly` / `yt-analytics.readonly`, `adwords`, or `playdeveloperreporting` / `androidpublisher`).
+- Removing a Google connection in **Data sources** deletes the stored token immediately and, for bridge connections, revokes the grant at Google (`oauth2.googleapis.com/revoke`).
+
 ## Permissions
 
 `storage` persists the dashboard, `alarms` schedules refreshes, and `identity` completes OAuth redirects. Default host permissions cover bundled weather services. Broader HTTP or HTTPS origins are optional and requested only when a user configures a provider requiring them.

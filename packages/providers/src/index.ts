@@ -40,6 +40,14 @@ import { gitlabTodosProvider } from './gitlabTodos';
 import { githubDependabotAlertsProvider } from './githubDependabotAlerts';
 import { githubTrafficProvider } from './githubTraffic';
 import { githubCoverageTrendProvider } from './githubCoverageTrend';
+import { googleSheetsProvider } from './googleSheets';
+import { googleAnalyticsProvider } from './googleAnalytics';
+import { googleSearchConsoleProvider } from './googleSearchConsole';
+import { googleCalendarProvider } from './googleCalendar';
+import { gmailProvider } from './gmail';
+import { youtubeProvider } from './youtube';
+import { googleAdsProvider } from './googleAds';
+import { googlePlayProvider } from './googlePlay';
 
 let registered = false;
 
@@ -82,4 +90,12 @@ export function registerBuiltins(): void {
   registerProvider(githubDependabotAlertsProvider);
   registerProvider(githubTrafficProvider);
   registerProvider(githubCoverageTrendProvider);
+  registerProvider(googleSheetsProvider);
+  registerProvider(googleAnalyticsProvider);
+  registerProvider(googleSearchConsoleProvider);
+  registerProvider(googleCalendarProvider);
+  registerProvider(gmailProvider);
+  registerProvider(youtubeProvider);
+  registerProvider(googleAdsProvider);
+  registerProvider(googlePlayProvider);
 }

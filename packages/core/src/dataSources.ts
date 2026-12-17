@@ -1,5 +1,6 @@
 import type { WidgetInstance, WidgetProvider } from '@panodash/widget-sdk';
 import type { ConnectionMeta } from './connections';
+import { parseServiceCredentialKey } from './oauth';
 
 /**
  * Provider-neutral view of everywhere Panodash keeps a credential, assembled
@@ -44,8 +45,10 @@ export interface DataSourceEntry {
 
 export type AccountConnectionKind = 'oauth' | 'bridge';
 
-/** A per-widget credential minted by a consent flow. */
+/** A per-widget or shared service-level credential minted by a consent flow. */
 export interface AccountConnection {
+  /** Storage slot key: a widgetId for per-widget connections, or
+   *  `service:<providerId>` for shared service-level connections. */
   widgetId: string;
   title: string;
   providerName: string;
@@ -54,7 +57,11 @@ export interface AccountConnection {
   kinds: AccountConnectionKind[];
   bridgeUrl?: string;
   bridgeProvider?: string;
-  /** False when the widget is gone but its credential outlived it. */
+  /** True when the connection is shared across widgets of one service. */
+  shared?: boolean;
+  /** Installed widgets currently relying on this shared account connection. */
+  usedBy?: { widgetId: string; title: string }[];
+  /** False when no installed widget uses this credential. */
   installed: boolean;
 }
 
@@ -166,20 +173,43 @@ export function collectAccountConnections(
 ): AccountConnection[] {
   const byWidget = new Map<string, AccountConnection>();
 
-  function ensure(widgetId: string): AccountConnection {
-    const found = byWidget.get(widgetId);
+  function ensure(slotKey: string): AccountConnection {
+    const found = byWidget.get(slotKey);
     if (found) return found;
-    const widget = widgets.find((candidate) => candidate.id === widgetId);
+    const serviceProvider = parseServiceCredentialKey(slotKey);
+    if (serviceProvider) {
+      const provider = providers.find((candidate) => candidate.type === serviceProvider);
+      const matchingWidgets = widgets.filter(
+        (candidate) =>
+          candidate.type === serviceProvider && candidate.config.accountScope !== 'separate',
+      );
+      const connection: AccountConnection = {
+        widgetId: slotKey,
+        title: provider?.name ?? serviceProvider,
+        providerName: provider?.name ?? serviceProvider,
+        providerType: provider?.type ?? serviceProvider,
+        kinds: [],
+        shared: true,
+        usedBy: matchingWidgets.map((candidate) => ({
+          widgetId: candidate.id,
+          title: widgetTitle(candidate, provider),
+        })),
+        installed: matchingWidgets.length > 0,
+      };
+      byWidget.set(slotKey, connection);
+      return connection;
+    }
+    const widget = widgets.find((candidate) => candidate.id === slotKey);
     const provider = widget && providers.find((candidate) => candidate.type === widget.type);
     const connection: AccountConnection = {
-      widgetId,
-      title: widget ? widgetTitle(widget, provider) : widgetId,
+      widgetId: slotKey,
+      title: widget ? widgetTitle(widget, provider) : slotKey,
       providerName: provider?.name ?? 'Removed widget',
       providerType: widget?.type ?? '',
       kinds: [],
       installed: !!widget,
     };
-    byWidget.set(widgetId, connection);
+    byWidget.set(slotKey, connection);
     return connection;
   }
 

@@ -1,18 +1,49 @@
-import type { WidgetProvider } from './types';
+import type { ConnectorDefinition, StreamDefinition, WidgetDefinition } from './types';
 
-const providers = new Map<string, WidgetProvider>();
+const connectors = new Map<string, ConnectorDefinition>();
+const widgets = new Map<string, WidgetDefinition>();
 
-export function registerProvider(provider: WidgetProvider): void {
-  if (providers.has(provider.type)) {
-    throw new Error(`Widget provider '${provider.type}' is already registered`);
+export function registerConnector(connector: ConnectorDefinition): void {
+  if (connectors.has(connector.id)) {
+    throw new Error(`Connector '${connector.id}' is already registered`);
   }
-  providers.set(provider.type, provider);
+  connectors.set(connector.id, connector);
 }
 
-export function getProvider(type: string): WidgetProvider | undefined {
-  return providers.get(type);
+export function getConnector(id: string): ConnectorDefinition | undefined {
+  return connectors.get(id);
 }
 
-export function allProviders(): WidgetProvider[] {
-  return [...providers.values()];
+export function allConnectors(): ConnectorDefinition[] {
+  return [...connectors.values()];
+}
+
+export function getStreamDefinition(
+  connectorId: string,
+  streamType: string,
+): StreamDefinition | undefined {
+  return connectors.get(connectorId)?.streams.find((stream) => stream.id === streamType);
+}
+
+export function clearConnectorRegistry(): void {
+  connectors.clear();
+}
+
+export function registerWidget(widget: WidgetDefinition): void {
+  if (widgets.has(widget.type)) {
+    throw new Error(`Widget '${widget.type}' is already registered`);
+  }
+  widgets.set(widget.type, widget);
+}
+
+export function getWidget(type: string): WidgetDefinition | undefined {
+  return widgets.get(type);
+}
+
+export function allWidgets(): WidgetDefinition[] {
+  return [...widgets.values()];
+}
+
+export function clearWidgetRegistry(): void {
+  widgets.clear();
 }

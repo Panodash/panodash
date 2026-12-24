@@ -35,70 +35,14 @@ export interface Goal {
   direction: 'at-least' | 'at-most';
 }
 
-/** One widget on the dashboard: a provider type plus its saved config. */
-export interface WidgetInstance {
-  id: string;
-  type: string;
-  title?: string;
-  size: WidgetSize;
-  config: Record<string, unknown>;
-  goal?: Goal;
-}
-
-export interface DashboardSettings {
-  version: 1;
-  theme: ThemeMode;
-  colors: BrandColors;
-  widgets: WidgetInstance[];
-  /** Reserved for the optional self-hostable auth bridge (next milestone —
-   *  see docs/architecture.md). Unset = fully local operation. */
-  bridgeUrl?: string;
-}
-
-/** A row in a feed-style widget (tasks, PRs, articles…). */
-export interface FeedItem {
-  id: string;
-  title: string;
-  url?: string;
-  subtitle?: string;
-  badge?: string;
-  /** Optional semantic treatment for compact status badges. */
-  tone?: 'neutral' | 'good' | 'warning' | 'danger';
-}
-
-/**
- * The latest fetched state of a widget. Cached in extension storage so a
- * fresh new tab renders instantly with last-known values.
- */
-export interface Snapshot {
-  fetchedAt: number;
-  /** Numeric metric value — the thing tracked over time. */
-  value?: number;
-  /** Preformatted display string when the metric isn't a plain number. */
-  display?: string;
-  items?: FeedItem[];
-  /** Provider-specific extras for rendering (e.g. weather conditions). */
-  meta?: Record<string, unknown>;
-  /** Set when the last refresh failed; previous good values are kept. */
-  error?: string;
-  /** Machine-readable error kind: 'permission' offers a grant button in the
-   *  shell; 'auth' means the provider's component renders a connect flow. */
-  errorCode?: 'permission' | 'http' | 'parse' | 'network' | 'auth' | 'activation';
-}
-
-/** One point in a widget's local time series. */
-export interface Sample {
-  widgetId: string;
-  t: number;
-  value: number;
-}
-
 /** Direction semantics for delta coloring: is a rising number good news? */
 export type Direction = 'up-good' | 'down-good' | 'neutral';
 
+export type SemanticTone = 'neutral' | 'good' | 'warning' | 'danger';
+
 /**
- * Declarative config schema — the add/edit dialog renders a form from this,
- * so widget authors never write settings UI.
+ * Declarative config schema — connection and stream forms render from this,
+ * so connector authors never write settings UI.
  */
 export type ConfigField = {
   key: string;
@@ -106,106 +50,369 @@ export type ConfigField = {
   help?: string;
   required?: boolean;
   placeholder?: string;
-  /** Free-text fields that may carry credentials (e.g. a headers textarea).
+  /** Free-text fields that may carry credentials (e.g. custom headers).
    *  Stripped from shared snippets like password fields are. */
   sensitive?: boolean;
-  /** Show this field only when another config value matches (e.g. client
-   *  credentials only in 'own-app' connector mode). Hidden fields are also
-   *  exempt from required-validation. */
+  /** Show this field only when another config value matches. Hidden fields
+   *  are exempt from required validation. */
   visibleWhen?: { key: string; equals: string };
 } & (
   | { type: 'text' | 'url' | 'password' | 'textarea' }
   | { type: 'number'; min?: number; max?: number; step?: number }
   | { type: 'select'; options: { value: string; label: string }[] }
-  /** Picks another widget on the dashboard (stores its instance id) —
-   *  the dialog offers the user's metric widgets as options. */
-  | { type: 'widget' }
+  | { type: 'checkbox' }
 );
 
-/** A named partial config the dialog offers as a one-click starting point. */
+/** A named partial config offered as a one-click starting point. */
 export interface ConfigPreset {
   label: string;
   config: Record<string, unknown>;
 }
 
-/** Passed to fetchSnapshot — lets providers key per-widget state (OAuth
- *  tokens, caches) without touching the config the user edits. */
-export interface FetchContext {
-  widgetId: string;
+// ============================================================================
+// Connectors & Multi-Account Connections
+// ============================================================================
+
+export type ConnectorCategory = 'developer' | 'google' | 'health' | 'productivity' | 'general';
+
+/** Visual grouping for related connectors (e.g. the 8 Google services). */
+export interface ConnectorGroup {
+  id: string;
+  name: string;
+  icon: string;
+  description?: string;
+}
+
+/** A user-created named instance of a connector (supports N accounts per service). */
+export interface ConnectionInstance {
+  id: string;
+  connectorId: string;
+  name: string;
+  /** Non-secret connection settings only (e.g. self-hosted GitLab origin, OAuth mode). */
+  config: Record<string, unknown>;
+  createdAt: number;
+}
+
+export type AuthStrategy =
+  | { kind: 'none' }
+  | {
+      kind: 'secret';
+      secretLabel: string;
+      placeholder?: string;
+      required?: boolean;
+      help?: string;
+    }
+  | {
+      kind: 'oauth-pkce';
+      setupNote: () => string;
+      connect: (connection: ConnectionInstance) => Promise<void>;
+    }
+  | {
+      kind: 'oauth-confidential';
+      /** Bridge-core provider ID (e.g. 'whoop', 'withings', 'google-sheets', 'gmail'). */
+      bridgeProviderId: string;
+      setupNote: () => string;
+      /** Notes shown for restricted or specialized services (e.g. Gmail CASA scope). */
+      scopeNote?: string;
+      connectOwnApp: (
+        connection: ConnectionInstance,
+        creds: { clientId: string; clientSecret: string },
+      ) => Promise<void>;
+    };
+
+export interface ConnectionContext {
+  connection?: ConnectionInstance;
+  /** Reads the saved secret (`secret:<connectionId>`) if present. */
+  getSecret: () => Promise<string | undefined>;
+}
+
+// ============================================================================
+// Data Streams & Canonical Payloads
+// ============================================================================
+
+export type StreamFacet = 'metric' | 'feed' | 'status' | 'progress';
+
+export interface MetricReading {
+  value: number;
+  display?: string;
+  unit?: string;
+  decimals?: number;
+  direction?: Direction;
+}
+
+/** A standardized item in any feed-producing stream (PRs, tasks, events, RSS). */
+export interface FeedRecord {
+  id: string;
+  title: string;
+  url?: string;
+  subtitle?: string;
+  badge?: string;
+  tone?: SemanticTone;
+  /** Epoch ms for chronological sorting across merged streams. */
+  timestamp?: number;
+  /** Lower number = higher urgency when sorting merged queues by priority. */
+  priority?: number;
+  /** Populated by multi-source feed aggregators to attribute each row. */
+  sourceName?: string;
+  sourceStreamId?: string;
+}
+
+export interface StatusReading {
+  state: SemanticTone;
+  label: string;
+  detail?: string;
+  url?: string;
+}
+
+export interface ProgressReading {
+  completed: number;
+  total: number;
+  percent: number;
+  label: string;
+  dueLabel?: string;
+  tone?: SemanticTone;
+  url?: string;
+}
+
+export type StreamErrorCode = 'permission' | 'http' | 'parse' | 'network' | 'auth' | 'activation';
+
+/** Latest fetched state of a DataStream, cached in chrome.storage.local. */
+export interface StreamSnapshot {
+  streamId: string;
+  fetchedAt: number;
+  metric?: MetricReading;
+  /** Optional named sub-metrics produced by the same poll (e.g. views, visitors, median, p90). */
+  metrics?: Record<string, MetricReading>;
+  feed?: FeedRecord[];
+  status?: StatusReading;
+  progress?: ProgressReading;
+  /** Optional connector-specific metadata (e.g. Open-Meteo WMO code, hi/lo, wind). */
+  meta?: Record<string, unknown>;
+  /** Set when the last refresh failed; previous good values are preserved. */
+  error?: string;
+  errorCode?: StreamErrorCode;
+}
+
+export type StreamFetchResult = Omit<StreamSnapshot, 'streamId'>;
+
+export interface SubMetricSpec {
+  key: string;
+  label: string;
+  unit?: string;
+  decimals?: number;
+  direction?: Direction;
+}
+
+/** A user-configured, independently polled & recorded data stream. */
+export interface DataStream {
+  id: string;
+  connectorId: string;
+  streamType: string;
+  connectionId?: string;
+  name: string;
+  config: Record<string, unknown>;
+  /** Poll cadence in minutes; 0 = push/manual-only (never polled). */
+  pollMinutes: number;
+  paused?: boolean;
+  createdAt: number;
+}
+
+export interface StreamFetchContext extends ConnectionContext {
+  stream: DataStream;
+}
+
+/** Declarative definition of one stream type exposed by a Connector. */
+export interface StreamDefinition {
+  id: string;
+  name: string;
+  description: string;
+  facets: StreamFacet[];
+  subMetrics?: SubMetricSpec[];
+  /** Checked by default in post-connect quick-add stream pickers. */
+  quickAddDefault?: boolean;
+  configFields: ConfigField[];
+  defaultConfig: Record<string, unknown>;
+  presets?: ConfigPreset[];
+  defaultName: (config: Record<string, unknown>, connection?: ConnectionInstance) => string;
+  defaultPollMinutes: number;
+  permissionOrigins?: (config: Record<string, unknown>, connection?: ConnectionInstance) => string[];
+  fetch?: (ctx: StreamFetchContext) => Promise<StreamFetchResult>;
 }
 
 /**
- * How a provider authenticates — every provider must declare one, and the
- * widget picker labels it honestly (see docs/architecture.md):
- * - 'none': no credentials (clock, weather, RSS, computed).
- * - 'local-token': a user-supplied key/token pasted into config (Oura,
- *   Linear, REST headers). Stored locally, never shared or synced.
- * - 'pkce': OAuth public client — user's own app, no secret exists (Fitbit).
- * - 'confidential': OAuth requiring a client secret. Today: the user's own
- *   registered app, secret stored locally. A future optional self-hostable
- *   bridge can hold these instead (design in docs/architecture.md).
+ * A pure, DOM-free integration plugin. Registered in `@panodash/connectors`.
+ * Contains authentication metadata and stream definitions — zero React UI.
  */
-export type AuthPattern = 'none' | 'local-token' | 'pkce' | 'confidential';
-
-/**
- * A credential shared by multiple widgets from the same provider family.
- * The secret is stored outside dashboard settings, so it is neither copied
- * into every widget nor included in shared snippets.
- */
-export interface LocalConnectionRequirement {
+export interface ConnectorDefinition {
   id: string;
   name: string;
-  secretLabel: string;
-  help?: string;
-  placeholder?: string;
-  required?: boolean;
+  category: ConnectorCategory;
+  group?: ConnectorGroup;
+  description: string;
+  icon: string;
+  auth: AuthStrategy;
+  configFields: ConfigField[];
+  defaultConfig: Record<string, unknown>;
+  permissionOrigins?: (config: Record<string, unknown>) => string[];
+  testConnection?: (ctx: ConnectionContext) => Promise<{ ok: boolean; detail?: string }>;
+  streams: StreamDefinition[];
+}
+
+// ============================================================================
+// Time-Series Samples & Multi-Source Querying
+// ============================================================================
+
+/** One point in a stream's local time series (stored in IndexedDB). */
+export interface Sample {
+  /** `<streamId>` for a primary metric, or `<streamId>:<subMetric>` for a sub-metric. */
+  seriesKey: string;
+  t: number;
+  value: number;
+}
+
+export function seriesKeyFor(streamId: string, subMetric?: string): string {
+  return subMetric ? `${streamId}:${subMetric}` : streamId;
+}
+
+export function parseSeriesKey(seriesKey: string): { streamId: string; subMetric?: string } {
+  const idx = seriesKey.indexOf(':');
+  if (idx < 0) return { streamId: seriesKey };
+  return {
+    streamId: seriesKey.slice(0, idx),
+    subMetric: seriesKey.slice(idx + 1) || undefined,
+  };
+}
+
+/** Reference to a raw metric series (primary or sub-metric of a DataStream). */
+export interface SeriesRef {
+  /** Short identifier used in derived expressions (e.g. 'a', 'b', 'c'). */
+  alias: string;
+  streamId: string;
+  subMetric?: string;
+  label?: string;
+  color?: string;
+  /** When true, the series is fetched for formulas but hidden from chart rendering. */
+  hidden?: boolean;
+}
+
+export type BucketInterval = 'hour' | 'day' | 'week';
+export type BucketAgg = 'last' | 'avg' | 'sum' | 'max' | 'min';
+
+export type AlignmentMode =
+  | {
+      kind: 'bucket';
+      interval: BucketInterval;
+      agg: BucketAgg;
+      carryForward?: boolean;
+    }
+  | {
+      kind: 'carry-forward';
+      maxGapMs?: number;
+    }
+  | {
+      kind: 'interpolate';
+      maxGapMs?: number;
+    };
+
+/** A dynamically evaluated multi-source or transformed time series. */
+export interface DerivedSeriesSpec {
+  id: string;
+  label: string;
+  /** CSP-safe expression referencing SeriesRef aliases (e.g. "a - b", "pctDiff(a, b)"). */
+  expression: string;
+  alignment: AlignmentMode;
+  unit?: string;
+  decimals?: number;
+  direction?: Direction;
+  color?: string;
+}
+
+export interface WidgetBindings {
+  /** Metric series bound to stat, chart, scorecard, or progress widgets. */
+  series?: SeriesRef[];
+  /** Formula / transformed series evaluated over aligned `series` inputs. */
+  derived?: DerivedSeriesSpec[];
+  /** Stream IDs bound to feed, status, progress, manual, or weather widgets. */
+  streamIds?: string[];
+}
+
+// ============================================================================
+// Pure Visualization Widgets & Dashboard Settings
+// ============================================================================
+
+export interface WidgetInstance {
+  id: string;
+  widgetType: string;
+  title?: string;
+  size: WidgetSize;
+  options: Record<string, unknown>;
+  bindings: WidgetBindings;
+  goal?: Goal;
+}
+
+export interface ResolvedSeries {
+  id: string;
+  alias?: string;
+  label: string;
+  streamId?: string;
+  subMetric?: string;
+  connectionName?: string;
+  derived?: boolean;
+  expression?: string;
+  hidden?: boolean;
+  value?: number;
+  display?: string;
+  unit?: string;
+  decimals?: number;
+  direction?: Direction;
+  color?: string;
+  samples: Sample[];
+  error?: string;
+  errorCode?: StreamErrorCode;
+}
+
+export interface WidgetStreamState {
+  stream: DataStream;
+  connection?: ConnectionInstance;
+  snapshot: StreamSnapshot | null;
 }
 
 export interface WidgetComponentProps {
   instance: WidgetInstance;
-  snapshot: Snapshot | null;
-  /** Recent history, oldest first. Empty for widgets that keep no history. */
-  samples: Sample[];
+  streams: WidgetStreamState[];
+  series: ResolvedSeries[];
+  feedItems: FeedRecord[];
+  statuses: { stream: DataStream; connectionName?: string; status: StatusReading }[];
+  progresses: { stream: DataStream; connectionName?: string; progress: ProgressReading }[];
   refresh: () => void;
-  /** Append a sample + update the snapshot (used by manual-entry widgets). */
-  recordValue: (value: number) => Promise<void>;
-  /** Merge a partial config into the instance, persist, and refetch — lets a
-   *  widget finish its own setup from the tile (e.g. the weather city
-   *  prompt) instead of forcing the edit dialog open. */
-  updateConfig: (patch: Record<string, unknown>) => Promise<void>;
+  recordValue: (streamId: string, value: number) => Promise<void>;
+  updateStreamConfig: (streamId: string, patch: Record<string, unknown>) => Promise<void>;
+  openDataSources: (connectionId?: string) => void;
 }
 
-/**
- * A widget provider — the plugin unit of Panodash. Register one of these in
- * packages/providers/src/index.ts and the widget appears in the "Add widget" dialog,
- * gets polled by the background worker, and has its history tracked.
- *
- * `fetchSnapshot` must be DOM-free: it also runs inside the background
- * service worker.
- */
-export interface WidgetProvider {
+export interface WidgetDefinition {
   type: string;
   name: string;
   description: string;
-  /** Emoji shown in the widget picker. */
   icon: string;
-  kind: 'metric' | 'feed' | 'utility';
-  auth: AuthPattern;
-  /** Optional shared, locally stored credential used by this provider. */
-  connection?: LocalConnectionRequirement;
+  /** Stream facets this visualization can bind to (empty for standalone utilities like clock). */
+  acceptedFacets: StreamFacet[];
+  /** True when the widget can combine 2+ streams. */
+  supportsMultiple: boolean;
+  /** True when the widget supports derived expressions across metric streams. */
+  supportsFormulas?: boolean;
   defaultSize: WidgetSize;
-  configFields: ConfigField[];
-  defaultConfig: Record<string, unknown>;
-  presets?: ConfigPreset[];
-  /** Setup instructions shown above the config form (function form is
-   *  evaluated at render, e.g. to include the OAuth redirect URL). */
-  setupNote?: string | (() => string);
-  /** Title used when the user doesn't set one. */
-  defaultTitle: (config: Record<string, unknown>) => string;
-  /** Poll cadence in minutes; omit for widgets that never fetch. */
-  pollMinutes?: (config: Record<string, unknown>) => number;
-  /** Origins this config needs host permission for (requested on save). */
-  permissionOrigins?: (config: Record<string, unknown>) => string[];
-  fetchSnapshot?: (config: Record<string, unknown>, ctx: FetchContext) => Promise<Snapshot>;
+  defaultOptions: Record<string, unknown>;
+  defaultTitle: (instance: WidgetInstance, streams: DataStream[]) => string;
   component: ComponentType<WidgetComponentProps>;
+}
+
+export interface DashboardSettings {
+  version: 2;
+  theme: ThemeMode;
+  colors: BrandColors;
+  bridgeUrl?: string;
+  connections: ConnectionInstance[];
+  streams: DataStream[];
+  widgets: WidgetInstance[];
 }

@@ -1,5 +1,5 @@
 import { useRef, useState } from 'react';
-import type { WidgetInstance } from '@panodash/widget-sdk';
+import type { DashboardSettings } from '@panodash/widget-sdk';
 import { WidgetShell } from './WidgetShell';
 
 /**
@@ -8,7 +8,7 @@ import { WidgetShell } from './WidgetShell';
  * commits the order.
  */
 export function Dashboard({
-  widgets,
+  settings,
   onReorder,
   onCommitOrder,
   onEdit,
@@ -16,9 +16,10 @@ export function Dashboard({
   onResize,
   onShowHistory,
   onShare,
-  onUpdateInstance,
+  onUpdateStream,
+  onOpenDataSources,
 }: {
-  widgets: WidgetInstance[];
+  settings: DashboardSettings;
   onReorder: (fromId: string, toId: string) => void;
   onCommitOrder: () => void;
   onEdit: (id: string) => void;
@@ -26,23 +27,26 @@ export function Dashboard({
   onResize: (id: string, w: number, h: number) => void;
   onShowHistory: (id: string) => void;
   onShare: (id: string) => void;
-  onUpdateInstance: (updated: WidgetInstance) => Promise<void> | void;
+  onUpdateStream: (streamId: string, patch: Record<string, unknown>) => Promise<void>;
+  onOpenDataSources: (connectionId?: string) => void;
 }) {
   const [dragId, setDragId] = useState<string | null>(null);
   const lastSwap = useRef(0);
 
   return (
     <div className="dashboard">
-      {widgets.map((instance) => (
+      {settings.widgets.map((instance) => (
         <WidgetShell
           key={instance.id}
           instance={instance}
+          settings={settings}
           onEdit={() => onEdit(instance.id)}
           onRemove={() => onRemove(instance.id)}
           onResize={(w, h) => onResize(instance.id, w, h)}
           onShowHistory={() => onShowHistory(instance.id)}
           onShare={() => onShare(instance.id)}
-          onUpdateInstance={onUpdateInstance}
+          onUpdateStream={onUpdateStream}
+          onOpenDataSources={onOpenDataSources}
           dragHandlers={{
             isDragging: dragId === instance.id,
             onDragStart: (e) => {
@@ -57,7 +61,6 @@ export function Dashboard({
               if (!dragId || dragId === instance.id) return;
               e.preventDefault();
               e.dataTransfer.dropEffect = 'move';
-              // Throttle live re-slotting so fast pointer moves don't thrash.
               const now = performance.now();
               if (now - lastSwap.current > 120) {
                 lastSwap.current = now;

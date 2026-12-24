@@ -1,67 +1,65 @@
-import { useMemo, useState } from 'react';
-import type { WidgetInstance } from '@panodash/widget-sdk';
+import { useId, useMemo, useState } from 'react';
+import type { DataStream, WidgetInstance } from '@panodash/widget-sdk';
 import { widgetToSnippet } from '@panodash/core/share';
+import { ModalDialog } from './ModalDialog';
 
-/** Read-only view of a widget's shareable snippet, with a copy button. */
+/**
+ * Exports a widget + sanitized stream blueprints as portable JSON.
+ * Credentials and connection IDs are stripped automatically.
+ */
 export function ShareDialog({
   instance,
+  streams,
   onClose,
 }: {
   instance: WidgetInstance;
+  streams: DataStream[];
   onClose: () => void;
 }) {
+  const titleId = useId();
   const [copied, setCopied] = useState(false);
-  const snippet = useMemo(() => {
-    try {
-      return JSON.stringify(widgetToSnippet(instance), null, 2);
-    } catch {
-      return null;
-    }
-  }, [instance]);
+  const json = useMemo(
+    () => JSON.stringify(widgetToSnippet(instance, streams), null, 2),
+    [instance, streams],
+  );
+
+  async function copy() {
+    await navigator.clipboard.writeText(json);
+    setCopied(true);
+    setTimeout(() => setCopied(false), 1800);
+  }
 
   return (
-    <div className="overlay" onClick={(e) => e.target === e.currentTarget && onClose()}>
-      <div className="dialog" role="dialog" aria-modal="true" aria-label="Share widget">
-        <div className="dialog-header">
-          <h2>Share widget</h2>
-          <button type="button" className="icon-button" aria-label="Close" onClick={onClose}>
-            ✕
-          </button>
-        </div>
-        {snippet === null ? (
-          <p className="feed-empty">This widget type can’t be shared from this build.</p>
-        ) : (
-          <>
-            <p className="share-note">
-              API keys, tokens, and references to your other widgets are removed automatically —
-              this snippet is safe to post publicly. Others import it via{' '}
-              <strong>Add widget → Import a shared widget</strong>.
-            </p>
-            <textarea
-              className="share-code"
-              readOnly
-              rows={12}
-              value={snippet}
-              onFocus={(e) => e.target.select()}
-              aria-label="Widget snippet"
-            />
-            <div className="dialog-actions">
-              <button
-                type="button"
-                className="button-primary"
-                onClick={() => {
-                  void navigator.clipboard.writeText(snippet).then(() => {
-                    setCopied(true);
-                    setTimeout(() => setCopied(false), 1600);
-                  });
-                }}
-              >
-                {copied ? 'Copied ✓' : 'Copy snippet'}
-              </button>
-            </div>
-          </>
-        )}
+    <ModalDialog className="dialog" labelledBy={titleId} onClose={onClose}>
+      <div className="dialog-header">
+        <h1 id={titleId} className="dialog-title">
+          Share widget
+        </h1>
+        <button type="button" className="icon-button" aria-label="Close" onClick={onClose}>
+          ✕
+        </button>
       </div>
-    </div>
+      <p className="share-note">
+        Anyone with Panodash can paste this snippet under <strong>+ Add widget → Import</strong>.
+        All credentials and account IDs have been stripped — recipients map each stream blueprint to
+        their own connections.
+      </p>
+      <textarea
+        className="share-code"
+        readOnly
+        rows={14}
+        value={json}
+        aria-label="Shareable widget snippet"
+        onFocus={(e) => e.currentTarget.select()}
+      />
+      <div className="dialog-actions">
+        <button type="button" className="button-ghost" onClick={onClose}>
+          Close
+        </button>
+        <button type="button" className="button-primary" onClick={() => void copy()}>
+          {copied ? 'Copied!' : 'Copy snippet'}
+        </button>
+      </div>
+    </ModalDialog>
   );
 }

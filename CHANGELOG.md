@@ -6,6 +6,9 @@ Notable changes to Panodash are documented here. The product version and the `@p
 
 ### Product
 
+- Decoupled Data sources from Widgets into a three-layer `Connections → Data Streams → Widgets` architecture: manage multiple named accounts per service (with Google services visually grouped while keeping scoped per-service connections) and reusable polled streams from a promoted top-level **Data sources** hub, and compose multi-source Stat tiles, Multi-Series Trend Charts, Scorecards, Unified Feeds, CI Status Boards, and Milestone Progress widgets.
+- Added client-side time-series alignment (`hour`/`day`/`week` buckets, carry-forward, linear interpolation) and a CSP-safe expression engine (`a - b`, `pctDiff`, `rollingAvg`, `delta`, `index100`, etc.) that evaluates derived cross-source formulas retroactively over IndexedDB history.
+- Renamed `@panodash/providers` to DOM-free `@panodash/connectors` (zero React/UI dependencies), updated the MV3 service worker to poll Data Streams directly, upgraded widget sharing to v2 portable multi-source stream blueprints, and made removing a widget non-destructive to underlying streams and history.
 - Versions change only when a release is cut with `node scripts/bump-version.mjs`. The product line stays in lockstep, and `@panodash/bridge-core` versions on its own.
 - Bridge: the Docker image tracks Alpine 3.25 and installs the Node.js 26 and npm 12 line that release ships.
 - Extension: a store build can preselect a bridge URL with `VITE_PANODASH_DEFAULT_BRIDGE_URL`. The GitHub release leaves it unset. A person who removes the bridge is not pointed back at it.

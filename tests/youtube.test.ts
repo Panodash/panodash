@@ -3,7 +3,7 @@ import {
   extractYouTubeAnalyticsMetric,
   extractYouTubeChannelMetric,
   youtubeAnalyticsDateRange,
-} from '@panodash/providers/youtube';
+} from '@panodash/connectors/youtube';
 
 describe('YouTube parsing', () => {
   it('reads subscriber, view, and video counts from channel statistics', () => {

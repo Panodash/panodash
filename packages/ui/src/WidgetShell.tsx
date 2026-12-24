@@ -1,85 +1,53 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
-import type { Sample, Snapshot, WidgetInstance } from '@panodash/widget-sdk';
-import { getProvider } from '@panodash/widget-sdk/registry';
-import { addSample, addSamples, getSamples } from '@panodash/core/history';
-import { parseCsvSamples } from '@panodash/core/csv';
-import { getSnapshot, setSnapshot, snapshotKey, storageSubscribe } from '@panodash/core/storage';
-import { refreshIfStale, refreshWidget, requestOriginPermission } from '@panodash/core/fetcher';
+import { useCallback, useEffect, useMemo, useState } from 'react';
+import type { DashboardSettings, WidgetInstance } from '@panodash/widget-sdk';
+import { getWidget } from '@panodash/widget-sdk/registry';
+import { resolveWidgetData, type ResolvedWidgetData } from '@panodash/core/query';
+import {
+  findConnection,
+  findStream,
+  storageSubscribe,
+  streamSnapshotKey,
+  widgetReferencedStreamIds,
+} from '@panodash/core/storage';
+import {
+  recordManualStreamValue,
+  refreshStream,
+  refreshStreamIfStale,
+  requestStreamPermission,
+} from '@panodash/core/streamFetcher';
 import { Menu, type MenuItem } from './Menu';
 import { SIZE_PRESETS } from './WidgetDialog';
 
-const SPARKLINE_WINDOW_MS = 30 * 24 * 60 * 60 * 1000;
-
-function useWidgetData(instance: WidgetInstance) {
-  const [snapshot, setSnap] = useState<Snapshot | null>(null);
-  const [samples, setSamples] = useState<Sample[]>([]);
-
-  const loadSamples = useCallback(async () => {
-    let recent = await getSamples(instance.id, Date.now() - SPARKLINE_WINDOW_MS);
-    if (recent.length === 0) recent = await getSamples(instance.id);
-    setSamples(recent);
-  }, [instance.id]);
-
-  useEffect(() => {
-    let cancelled = false;
-    void (async () => {
-      const cached = await getSnapshot(instance.id);
-      if (!cancelled && cached) setSnap(cached);
-      await loadSamples();
-      const fresh = await refreshIfStale(instance);
-      if (!cancelled && fresh) setSnap(fresh);
-    })();
-    const unsubscribe = storageSubscribe((key, value) => {
-      if (key === snapshotKey(instance.id) && value) {
-        setSnap(value as Snapshot);
-        void loadSamples();
-      }
-    });
-    return () => {
-      cancelled = true;
-      unsubscribe();
-    };
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [instance.id, JSON.stringify(instance.config), loadSamples]);
-
-  const refresh = useCallback(() => {
-    void refreshWidget(instance).then((snap) => {
-      if (snap) setSnap(snap);
-      void loadSamples();
-    });
-  }, [instance, loadSamples]);
-
-  const recordValue = useCallback(
-    async (value: number) => {
-      const t = Date.now();
-      await addSample(instance.id, value, t);
-      await setSnapshot(instance.id, { fetchedAt: t, value });
-      await loadSamples();
-      setSnap({ fetchedAt: t, value });
-    },
-    [instance.id, loadSamples],
-  );
-
-  return { snapshot, samples, refresh, recordValue, setSnap, loadSamples };
-}
+const EMPTY_DATA: ResolvedWidgetData = {
+  streams: [],
+  series: [],
+  feedItems: [],
+  feedTotalCount: 0,
+  statuses: [],
+  progresses: [],
+};
 
 export function WidgetShell({
   instance,
+  settings,
   onEdit,
   onRemove,
   onResize,
   onShowHistory,
   onShare,
-  onUpdateInstance,
+  onUpdateStream,
+  onOpenDataSources,
   dragHandlers,
 }: {
   instance: WidgetInstance;
+  settings: DashboardSettings;
   onEdit: () => void;
   onRemove: () => void;
   onResize: (w: number, h: number) => void;
   onShowHistory: () => void;
   onShare: () => void;
-  onUpdateInstance: (updated: WidgetInstance) => Promise<void> | void;
+  onUpdateStream: (streamId: string, patch: Record<string, unknown>) => Promise<void>;
+  onOpenDataSources: (connectionId?: string) => void;
   dragHandlers: {
     onDragStart: (e: React.DragEvent) => void;
     onDragEnter: (e: React.DragEvent) => void;
@@ -89,43 +57,91 @@ export function WidgetShell({
     isDragging: boolean;
   };
 }) {
-  const provider = getProvider(instance.type);
-  const { snapshot, samples, refresh, recordValue, setSnap, loadSamples } = useWidgetData(instance);
+  const widgetDef = getWidget(instance.widgetType);
+  const [data, setData] = useState<ResolvedWidgetData>(EMPTY_DATA);
   const [grabbable, setGrabbable] = useState(false);
-  const csvInputRef = useRef<HTMLInputElement>(null);
 
-  async function importCsvFile(file: File) {
-    const rows = parseCsvSamples(await file.text());
-    if (rows.length === 0) {
-      window.alert('No usable rows found. Expected CSV columns: time, value.');
-      return;
-    }
-    await addSamples(instance.id, rows);
-    await loadSamples();
-    window.alert(`Imported ${rows.length} data point${rows.length === 1 ? '' : 's'}.`);
-  }
+  const referencedIds = useMemo(() => widgetReferencedStreamIds(instance), [instance]);
+  const referencedKey = referencedIds.join(',');
+  const rangeDays = Number(instance.options.rangeDays) || 30;
+  const rangeMs = rangeDays * 24 * 60 * 60 * 1000;
 
-  const updateConfig = useCallback(
-    async (patch: Record<string, unknown>) => {
-      const updated: WidgetInstance = {
-        ...instance,
-        config: { ...instance.config, ...patch },
-      };
-      await onUpdateInstance(updated);
-      // The cached snapshot may still be "fresh", so force a refetch with
-      // the new config rather than waiting for staleness.
-      const snap = await refreshWidget(updated);
-      if (snap) setSnap(snap);
-      await loadSamples();
+  const reload = useCallback(async () => {
+    const resolved = await resolveWidgetData(instance, settings, { rangeMs });
+    setData(resolved);
+  }, [instance, settings, rangeMs]);
+
+  useEffect(() => {
+    let cancelled = false;
+    void (async () => {
+      const initial = await resolveWidgetData(instance, settings, { rangeMs });
+      if (!cancelled) setData(initial);
+
+      // Refresh any stale referenced streams once on mount.
+      await Promise.allSettled(
+        referencedIds.map(async (id) => {
+          const stream = findStream(settings, id);
+          if (!stream) return;
+          const conn = findConnection(settings, stream.connectionId);
+          await refreshStreamIfStale(stream, conn);
+        }),
+      );
+      if (!cancelled) {
+        const fresh = await resolveWidgetData(instance, settings, { rangeMs });
+        if (!cancelled) setData(fresh);
+      }
+    })();
+
+    const watchedKeys = new Set(referencedIds.map(streamSnapshotKey));
+    const unsubscribe = storageSubscribe((key) => {
+      if (watchedKeys.has(key)) void reload();
+    });
+    return () => {
+      cancelled = true;
+      unsubscribe();
+    };
+  }, [instance, settings, referencedKey, rangeMs, reload, referencedIds]);
+
+  const refresh = useCallback(() => {
+    void Promise.allSettled(
+      referencedIds.map(async (id) => {
+        const stream = findStream(settings, id);
+        if (!stream) return;
+        const conn = findConnection(settings, stream.connectionId);
+        await refreshStream(stream, conn);
+      }),
+    ).then(() => reload());
+  }, [referencedIds, settings, reload]);
+
+  const recordValue = useCallback(
+    async (streamId: string, value: number) => {
+      const stream = findStream(settings, streamId);
+      if (!stream) return;
+      await recordManualStreamValue(stream, value);
+      await reload();
     },
-    [instance, onUpdateInstance, setSnap, loadSamples],
+    [settings, reload],
   );
 
-  if (!provider) {
+  const updateStreamConfig = useCallback(
+    async (streamId: string, patch: Record<string, unknown>) => {
+      await onUpdateStream(streamId, patch);
+      const stream = findStream(settings, streamId);
+      if (stream) {
+        const updated = { ...stream, config: { ...stream.config, ...patch } };
+        const conn = findConnection(settings, updated.connectionId);
+        await refreshStream(updated, conn);
+      }
+      await reload();
+    },
+    [onUpdateStream, settings, reload],
+  );
+
+  if (!widgetDef) {
     return (
       <div className="widget-card widget-unknown">
         <div className="widget-header">
-          <span className="widget-title">Unknown widget “{instance.type}”</span>
+          <span className="widget-title">Unknown widget “{instance.widgetType}”</span>
           <button type="button" className="icon-button" onClick={onRemove} aria-label="Remove widget">
             ✕
           </button>
@@ -135,18 +151,20 @@ export function WidgetShell({
     );
   }
 
-  const title = instance.title ?? provider.defaultTitle(instance.config);
-  const hasHistory = provider.kind === 'metric' || samples.length > 0;
-  const Body = provider.component;
+  const title = instance.title?.trim() || widgetDef.defaultTitle(instance, settings.streams);
+  const hasHistory =
+    widgetDef.acceptedFacets.includes('metric') &&
+    (data.series.length > 0 || (instance.bindings.series?.length ?? 0) > 0);
+  const Body = widgetDef.component;
+
+  // Surface first error across any bound stream so auth/permission recovery stays one click away.
+  const erroredStream = data.streams.find((entry) => !!entry.snapshot?.error);
 
   const menuItems: (MenuItem | 'divider')[] = [
-    ...(provider.fetchSnapshot ? [{ label: 'Refresh now', onSelect: refresh }] : []),
+    ...(referencedIds.length > 0 ? [{ label: 'Refresh sources', onSelect: refresh }] : []),
     ...(hasHistory ? [{ label: 'View history', onSelect: onShowHistory }] : []),
-    { label: 'Edit…', onSelect: onEdit },
+    { label: 'Edit widget…', onSelect: onEdit },
     { label: 'Share…', onSelect: onShare },
-    ...(provider.kind === 'metric'
-      ? [{ label: 'Import CSV…', onSelect: () => csvInputRef.current?.click() }]
-      : []),
     'divider' as const,
     ...SIZE_PRESETS.map((p) => ({
       label: p.label,
@@ -154,7 +172,7 @@ export function WidgetShell({
       onSelect: () => onResize(p.size.w, p.size.h),
     })),
     'divider' as const,
-    { label: 'Remove', onSelect: onRemove, danger: true },
+    { label: 'Remove from dashboard', onSelect: onRemove, danger: true },
   ];
 
   return (
@@ -170,17 +188,6 @@ export function WidgetShell({
       }}
       onDrop={dragHandlers.onDrop}
     >
-      <input
-        ref={csvInputRef}
-        type="file"
-        accept=".csv,text/csv"
-        hidden
-        onChange={(e) => {
-          const file = e.target.files?.[0];
-          if (file) void importCsvFile(file);
-          e.target.value = '';
-        }}
-      />
       <div className="widget-header">
         <button
           type="button"
@@ -195,30 +202,52 @@ export function WidgetShell({
         <span className="widget-title" title={title}>
           {title}
         </span>
-        <Menu trigger={<span aria-hidden="true">⋯</span>} ariaLabel={`${title} options`} items={menuItems} />
+        <Menu
+          trigger={
+            <svg width="15" height="15" viewBox="0 0 16 16" fill="currentColor" aria-hidden="true">
+              <circle cx="3" cy="8" r="1.4" />
+              <circle cx="8" cy="8" r="1.4" />
+              <circle cx="13" cy="8" r="1.4" />
+            </svg>
+          }
+          ariaLabel={`${title} options`}
+          items={menuItems}
+        />
       </div>
 
-      {snapshot?.error && snapshot.errorCode !== 'auth' && (
+      {erroredStream?.snapshot?.error && (
         <div className="widget-error" role="status">
-          <span>{snapshot.error}</span>
-          {snapshot.errorCode === 'permission' && (
+          <span>
+            {data.streams.length > 1 ? `${erroredStream.stream.name}: ` : ''}
+            {erroredStream.snapshot.error}
+          </span>
+          {erroredStream.snapshot.errorCode === 'permission' && (
             <button
               type="button"
               className="button-small"
               onClick={() => {
-                void requestOriginPermission(instance).then((granted) => {
-                  if (granted) refresh();
-                });
+                void requestStreamPermission(erroredStream.stream, erroredStream.connection).then(
+                  (granted) => granted && refresh(),
+                );
               }}
             >
               Grant access
             </button>
           )}
-          {snapshot.errorCode === 'activation' &&
-            typeof snapshot.meta?.activationUrl === 'string' && (
+          {erroredStream.snapshot.errorCode === 'auth' && (
+            <button
+              type="button"
+              className="button-small"
+              onClick={() => onOpenDataSources(erroredStream.connection?.id)}
+            >
+              Reconnect…
+            </button>
+          )}
+          {erroredStream.snapshot.errorCode === 'activation' &&
+            typeof erroredStream.snapshot.meta?.activationUrl === 'string' && (
               <a
                 className="button-small"
-                href={snapshot.meta.activationUrl}
+                href={erroredStream.snapshot.meta.activationUrl}
                 target="_blank"
                 rel="noreferrer"
               >
@@ -231,11 +260,15 @@ export function WidgetShell({
       <div className="widget-body">
         <Body
           instance={instance}
-          snapshot={snapshot}
-          samples={samples}
+          streams={data.streams}
+          series={data.series}
+          feedItems={data.feedItems}
+          statuses={data.statuses}
+          progresses={data.progresses}
           refresh={refresh}
           recordValue={recordValue}
-          updateConfig={updateConfig}
+          updateStreamConfig={updateStreamConfig}
+          openDataSources={onOpenDataSources}
         />
       </div>
     </div>

@@ -4,7 +4,7 @@ import {
   parsePackageName,
   playReportingTimeline,
   summarizePlayReviews,
-} from '@panodash/providers/googlePlay';
+} from '@panodash/connectors/googlePlay';
 
 describe('Google Play REST helpers', () => {
   it('validates Android package names', () => {

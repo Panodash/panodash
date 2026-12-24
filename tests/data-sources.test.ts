@@ -1,261 +1,154 @@
-import { describe, expect, it } from 'vitest';
-import type { LocalConnectionRequirement, WidgetInstance, WidgetProvider } from '@panodash/widget-sdk';
-import {
-  collectAccountConnections,
-  collectDataSources,
-  widgetTitle,
-} from '@panodash/core/dataSources';
+import { beforeAll, describe, expect, it } from 'vitest';
+import type { ConnectionInstance, DataStream, StreamSnapshot, WidgetInstance } from '@panodash/widget-sdk';
+import { allConnectors } from '@panodash/widget-sdk/registry';
+import { registerBuiltins } from '@panodash/connectors';
 import { maskSecret } from '@panodash/core/connections';
-
-const GITHUB: LocalConnectionRequirement = {
-  id: 'github',
-  name: 'GitHub',
-  secretLabel: 'GitHub personal access token',
-  help: 'Shared by GitHub widgets.',
-  placeholder: 'ghp_…',
-};
-
-function provider(
-  type: string,
-  name: string,
-  extra: Partial<WidgetProvider> = {},
-): WidgetProvider {
-  return {
-    type,
-    name,
-    description: `${name} description`,
-    kind: 'metric',
-    icon: '',
-    auth: 'none',
-    defaultSize: { w: 1, h: 1 },
-    configFields: [],
-    defaultConfig: {},
-    defaultTitle: () => name,
-    component: () => null,
-    ...extra,
-  };
-}
-
-function widget(id: string, type: string, title?: string): WidgetInstance {
-  return { id, type, title, size: { w: 1, h: 1 }, config: {} };
-}
-
-const stars = provider('github-stars', 'GitHub stars', {
-  connection: { ...GITHUB, required: false },
-});
-const reviews = provider('github-reviews', 'GitHub reviews', {
-  connection: { ...GITHUB, required: true },
-});
-const clock = provider('clock', 'Clock');
-
-describe('collectDataSources', () => {
-  it('lists a declared connection even when nothing uses it', () => {
-    const [entry] = collectDataSources([stars, clock], [], []);
-    expect(entry).toMatchObject({
-      id: 'github',
-      name: 'GitHub',
-      secretLabel: 'GitHub personal access token',
-      placeholder: 'ghp_…',
-      connected: false,
-      required: false,
-      orphaned: false,
-      usedBy: [],
-    });
-  });
-
-  it('merges providers sharing one connection id into a single entry', () => {
-    const entries = collectDataSources([stars, reviews, clock], [], []);
-    expect(entries).toHaveLength(1);
-    expect(entries[0].providerTypes).toEqual(['github-stars', 'github-reviews']);
-  });
-
-  it('maps installed widgets onto the connection they use', () => {
-    const entries = collectDataSources(
-      [stars, reviews, clock],
-      [widget('w1', 'github-stars', 'Stars'), widget('w2', 'clock')],
-      [],
-    );
-    expect(entries[0].usedBy).toEqual([
-      { widgetId: 'w1', title: 'Stars', providerName: 'GitHub stars', required: false },
-    ]);
-  });
-
-  it('marks the entry required when any installed widget requires it', () => {
-    const optionalOnly = collectDataSources([stars, reviews], [widget('w1', 'github-stars')], []);
-    expect(optionalOnly[0].required).toBe(false);
-
-    const withRequired = collectDataSources(
-      [stars, reviews],
-      [widget('w1', 'github-stars'), widget('w2', 'github-reviews')],
-      [],
-    );
-    expect(withRequired[0].required).toBe(true);
-  });
-
-  it('applies stored metadata without exposing the secret', () => {
-    const raw = 'ghp_0123456789abcd';
-    const [entry] = collectDataSources(
-      [stars],
-      [],
-      [{ id: 'github', updatedAt: 1700000000000, hint: maskSecret(raw) }],
-    );
-    expect(entry.connected).toBe(true);
-    expect(entry.updatedAt).toBe(1700000000000);
-    expect(entry.hint).toBe('••••abcd');
-    expect(JSON.stringify(entry)).not.toContain(raw);
-  });
-
-  it('surfaces a stored secret no registered provider claims', () => {
-    const entries = collectDataSources(
-      [stars],
-      [],
-      [{ id: 'retired-service', updatedAt: 5, hint: '••••' }],
-    );
-    const orphan = entries.find((entry) => entry.id === 'retired-service');
-    expect(orphan).toMatchObject({ orphaned: true, connected: true, name: 'retired-service' });
-  });
-
-  it('orders in-use entries first and orphans last', () => {
-    const codecov = provider('coverage', 'Coverage', {
-      connection: { id: 'codecov', name: 'Codecov', secretLabel: 'Codecov token' },
-    });
-    const entries = collectDataSources(
-      [stars, codecov],
-      [widget('w1', 'coverage')],
-      [
-        { id: 'github', updatedAt: 1, hint: '••••' },
-        { id: 'gone', updatedAt: 1, hint: '••••' },
-      ],
-    );
-    expect(entries.map((entry) => entry.id)).toEqual(['codecov', 'github', 'gone']);
-  });
-});
-
-describe('collectAccountConnections', () => {
-  const fitbit = provider('fitbit', 'Fitbit', { auth: 'pkce' });
-  const whoop = provider('whoop', 'WHOOP', { auth: 'confidential' });
-
-  it('names the widget behind each stored credential', () => {
-    const [entry] = collectAccountConnections(
-      [fitbit],
-      [widget('w1', 'fitbit', 'Steps')],
-      ['w1'],
-      [],
-    );
-    expect(entry).toMatchObject({
-      widgetId: 'w1',
-      title: 'Steps',
-      providerName: 'Fitbit',
-      kinds: ['oauth'],
-      installed: true,
-    });
-  });
-
-  it('combines OAuth tokens and a bridge session for one widget', () => {
-    const [entry] = collectAccountConnections(
-      [whoop],
-      [widget('w2', 'whoop')],
-      ['w2'],
-      [{ widgetId: 'w2', url: 'https://bridge.example.com', provider: 'whoop' }],
-    );
-    expect(entry.kinds).toEqual(['oauth', 'bridge']);
-    expect(entry.bridgeUrl).toBe('https://bridge.example.com');
-    expect(entry.bridgeProvider).toBe('whoop');
-  });
-
-  it('keeps credentials whose widget is gone, flagged as uninstalled', () => {
-    const entries = collectAccountConnections([fitbit], [], ['w-removed'], []);
-    expect(entries[0]).toMatchObject({
-      widgetId: 'w-removed',
-      title: 'w-removed',
-      providerName: 'Removed widget',
-      installed: false,
-    });
-  });
-
-  it('sorts installed widgets ahead of stranded credentials', () => {
-    const entries = collectAccountConnections(
-      [fitbit],
-      [widget('w1', 'fitbit', 'Steps')],
-      ['w-removed', 'w1'],
-      [],
-    );
-    expect(entries.map((entry) => entry.widgetId)).toEqual(['w1', 'w-removed']);
-  });
-
-  it('tracks shared service-level account connections and excludes separate-account widgets', () => {
-    const sheets = provider('google-sheets', 'Google Sheets', { auth: 'confidential' });
-    const sharedA: WidgetInstance = {
-      id: 'w-a',
-      type: 'google-sheets',
-      title: 'MRR',
-      size: { w: 1, h: 1 },
-      config: { accountScope: 'shared' },
-    };
-    const sharedB: WidgetInstance = {
-      id: 'w-b',
-      type: 'google-sheets',
-      title: 'Churn',
-      size: { w: 1, h: 1 },
-      config: {},
-    };
-    const separate: WidgetInstance = {
-      id: 'w-sep',
-      type: 'google-sheets',
-      title: 'Personal Sheet',
-      size: { w: 1, h: 1 },
-      config: { accountScope: 'separate' },
-    };
-
-    const entries = collectAccountConnections(
-      [sheets],
-      [sharedA, sharedB, separate],
-      [],
-      [
-        { widgetId: 'service:google-sheets', url: 'https://bridge.example.com', provider: 'google-sheets' },
-        { widgetId: 'w-sep', url: 'https://bridge.example.com', provider: 'google-sheets' },
-      ],
-    );
-    const sharedEntry = entries.find((entry) => entry.widgetId === 'service:google-sheets');
-    expect(sharedEntry).toMatchObject({
-      title: 'Google Sheets',
-      providerName: 'Google Sheets',
-      shared: true,
-      installed: true,
-      kinds: ['bridge'],
-      usedBy: [
-        { widgetId: 'w-a', title: 'MRR' },
-        { widgetId: 'w-b', title: 'Churn' },
-      ],
-    });
-    const separateEntry = entries.find((entry) => entry.widgetId === 'w-sep');
-    expect(separateEntry).toMatchObject({
-      title: 'Personal Sheet',
-      installed: true,
-    });
-    expect(separateEntry?.shared).toBeUndefined();
-  });
-});
-
-describe('widgetTitle', () => {
-  it('prefers an explicit title, then the provider default, then the type', () => {
-    expect(widgetTitle(widget('w1', 'clock', 'My clock'), clock)).toBe('My clock');
-    expect(widgetTitle(widget('w1', 'clock', '  '), clock)).toBe('Clock');
-    expect(widgetTitle(widget('w1', 'clock'), undefined)).toBe('clock');
-  });
-});
+import {
+  buildConnectionViews,
+  buildConnectorCatalog,
+  buildStreamViews,
+  countDataSourceIssues,
+  findOrphanCredentials,
+} from '@panodash/core/dataSources';
 
 describe('maskSecret', () => {
-  it('keeps a recognisable tail for long secrets', () => {
-    expect(maskSecret('ghp_0123456789abcdef')).toBe('••••cdef');
-  });
-
-  it('hides short secrets entirely', () => {
+  it('masks short secrets entirely and preserves only the last 4 characters of long secrets', () => {
     expect(maskSecret('short')).toBe('••••');
     expect(maskSecret('12345678')).toBe('••••');
+    expect(maskSecret('github_pat_11ABCDEF4f21')).toBe('••••4f21');
+  });
+});
+
+describe('v2 data sources catalog and view models', () => {
+  beforeAll(() => registerBuiltins());
+
+  it('groups all 8 Google connectors under one visual Google group while keeping distinct per-service connectors', () => {
+    const catalog = buildConnectorCatalog(allConnectors());
+    const googleEntries = catalog.filter(
+      (entry) => entry.kind === 'group' && entry.group.id === 'google',
+    );
+    expect(googleEntries).toHaveLength(1);
+    const googleGroup = googleEntries[0];
+    if (googleGroup.kind !== 'group') throw new Error('expected group');
+    expect(googleGroup.connectors.map((c) => c.id).sort()).toEqual([
+      'gmail',
+      'google-ads',
+      'google-analytics',
+      'google-calendar',
+      'google-play',
+      'google-search-console',
+      'google-sheets',
+      'youtube',
+    ]);
+    // Search narrows inside the Google group without losing grouping
+    const search = buildConnectorCatalog(allConnectors(), { query: 'calendar' });
+    expect(search).toHaveLength(1);
+    expect(search[0].kind).toBe('group');
+    if (search[0].kind === 'group') {
+      expect(search[0].connectors.map((c) => c.id)).toEqual(['google-calendar']);
+    }
   });
 
-  it('ignores surrounding whitespace', () => {
-    expect(maskSecret('  ghp_0123456789abcdef  ')).toBe('••••cdef');
+  it('builds multi-account connection views, tracks stream/widget usage, and surfaces orphan vault credentials', () => {
+    const connectors = allConnectors();
+    const connections: ConnectionInstance[] = [
+      { id: 'conn-gh-work', connectorId: 'github', name: 'GitHub — Work', config: {}, createdAt: 1 },
+      { id: 'conn-gh-personal', connectorId: 'github', name: 'GitHub — Personal', config: {}, createdAt: 2 },
+      { id: 'conn-whoop', connectorId: 'whoop', name: 'My WHOOP', config: { connector: 'bridge' }, createdAt: 3 },
+      { id: 'conn-gmail', connectorId: 'gmail', name: 'Work Gmail', config: { connector: 'bridge' }, createdAt: 4 },
+    ];
+    const streams: DataStream[] = [
+      {
+        id: 'str-work-stars',
+        connectorId: 'github',
+        streamType: 'repo-stars',
+        connectionId: 'conn-gh-work',
+        name: 'Work stars',
+        config: { repository: 'acme/app' },
+        pollMinutes: 60,
+        createdAt: 10,
+      },
+      {
+        id: 'str-personal-stars',
+        connectorId: 'github',
+        streamType: 'repo-stars',
+        connectionId: 'conn-gh-personal',
+        name: 'Personal stars',
+        config: { repository: 'me/app' },
+        pollMinutes: 60,
+        createdAt: 11,
+      },
+    ];
+    const widgets: WidgetInstance[] = [
+      {
+        id: 'w-spread',
+        widgetType: 'stat',
+        title: 'Star Spread',
+        size: { w: 1, h: 1 },
+        options: {},
+        bindings: {
+          series: [
+            { alias: 'a', streamId: 'str-work-stars' },
+            { alias: 'b', streamId: 'str-personal-stars' },
+          ],
+          derived: [
+            {
+              id: 'd1',
+              label: 'Lead',
+              expression: 'a - b',
+              alignment: { kind: 'carry-forward' },
+            },
+          ],
+        },
+      },
+    ];
+    const snapshots = new Map<string, StreamSnapshot>([
+      ['str-work-stars', { streamId: 'str-work-stars', fetchedAt: 1000, metric: { value: 200 } }],
+      ['str-personal-stars', { streamId: 'str-personal-stars', fetchedAt: 1000, error: 'HTTP 401', errorCode: 'auth' }],
+    ]);
+    const vault = {
+      secrets: [
+        { connectionId: 'conn-gh-work', updatedAt: 500, hint: '••••1111' },
+        { connectionId: 'conn-deleted', updatedAt: 400, hint: '••••9999' },
+      ],
+      oauthConnectionIds: [],
+      bridgeConnections: [
+        { connectionId: 'conn-whoop', url: 'https://bridge.example.com', provider: 'whoop' },
+      ],
+    };
+
+    const connViews = buildConnectionViews(connectors, connections, streams, snapshots, vault);
+    const byId = new Map(connViews.map((v) => [v.connection.id, v]));
+
+    expect(byId.get('conn-gh-work')?.authStatus).toBe('connected');
+    expect(byId.get('conn-gh-work')?.hint).toBe('••••1111');
+    expect(byId.get('conn-gh-personal')?.authStatus).toBe('keyless'); // GitHub token is optional
+    expect(byId.get('conn-gh-personal')?.errorCount).toBe(1);
+    expect(byId.get('conn-whoop')?.authStatus).toBe('connected');
+    expect(byId.get('conn-whoop')?.bridgeUrl).toBe('https://bridge.example.com');
+    expect(byId.get('conn-gmail')?.authStatus).toBe('not-connected');
+
+    const streamViews = buildStreamViews(
+      connectors,
+      [],
+      connections,
+      streams,
+      widgets,
+      snapshots,
+      new Map([['str-work-stars', 12]]),
+    );
+    // Auth-errored stream surfaces first
+    expect(streamViews[0].stream.id).toBe('str-personal-stars');
+    expect(streamViews[0].status).toBe('auth');
+    expect(streamViews[1].sampleCount).toBe(12);
+    expect(streamViews[1].usedByWidgets).toEqual([{ widgetId: 'w-spread', title: 'Star Spread' }]);
+
+    const orphans = findOrphanCredentials(connections, vault);
+    expect(orphans).toEqual([
+      { connectionId: 'conn-deleted', kinds: ['secret'], hint: '••••9999', updatedAt: 400 },
+    ]);
+
+    // 1 unconnected Gmail connection + 1 auth-errored stream = 2 issues
+    expect(countDataSourceIssues(connViews, streamViews)).toBe(2);
   });
 });

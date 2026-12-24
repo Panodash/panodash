@@ -1,19 +1,23 @@
 import { describe, expect, it } from 'vitest';
-import { pipelineHealth } from '@panodash/providers/gitlabBranchHealth';
-import { contributorMergeRequestItems } from '@panodash/providers/gitlabFirstTimeContributors';
-import { unassignedIssueItems } from '@panodash/providers/gitlabIssueTriage';
-import { pipelineFailureItems } from '@panodash/providers/gitlabPipelineFailures';
-import { releaseAssetItems, type GitLabRelease } from '@panodash/providers/gitlabReleaseAssets';
-import { mergeRequestItems, type GitLabMergeRequest } from '@panodash/providers/gitlabReviews';
 import {
+  contributorMergeRequestItems,
   gitlabHostPermissionOrigins,
   gitlabProjectNameFromUrl,
   gitlabProjectPath,
   gitlabProjectPermissionOrigins,
+  mergeRequestItems,
   parseGitLabOrigin,
   parseGitLabProject,
-} from '@panodash/providers/gitlabShared';
-import { todoItems, todoMatchesScope, type GitLabTodo } from '@panodash/providers/gitlabTodos';
+  pipelineFailureItems,
+  pipelineHealth,
+  releaseAssetItems,
+  todoItems,
+  todoMatchesScope,
+  unassignedIssueItems,
+  type GitLabMergeRequest,
+  type GitLabRelease,
+  type GitLabTodo,
+} from '@panodash/connectors/gitlab';
 
 describe('GitLab project parsing', () => {
   it('accepts nested gitlab.com project paths', () => {

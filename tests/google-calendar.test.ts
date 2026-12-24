@@ -4,7 +4,7 @@ import {
   formatCalendarAgenda,
   isDeclinedBySelf,
   type GoogleCalendarEvent,
-} from '@panodash/providers/googleCalendar';
+} from '@panodash/connectors/googleCalendar';
 
 describe('Google Calendar agenda formatting', () => {
   const now = Date.parse('2026-12-17T15:00:00Z');

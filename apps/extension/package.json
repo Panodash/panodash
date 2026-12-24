@@ -10,7 +10,7 @@
   },
   "dependencies": {
     "@panodash/core": "*",
-    "@panodash/providers": "*",
+    "@panodash/connectors": "*",
     "@panodash/ui": "*",
     "@panodash/widget-sdk": "*",
     "react": "^18.3.1",

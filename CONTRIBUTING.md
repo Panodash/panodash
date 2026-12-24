@@ -30,19 +30,19 @@ The production extension is written to `apps/extension/dist` and can be loaded f
 
 - `apps/extension`: Chrome entry points, manifest, service worker, and application composition.
 - `apps/bridge`: the independently deployable confidential-OAuth service.
-- `packages/widget-sdk`: stable public types and provider registration only.
-- `packages/core`: storage, history, calculations, scheduling, and protocol clients.
-- `packages/ui`: reusable provider-neutral presentation.
-- `packages/providers`: built-in provider adapters and tiles.
+- `packages/widget-sdk`: stable public types and connector/widget registries only.
+- `packages/core`: storage, IndexedDB history, alignment, expressions, aggregators, stream polling, and protocol clients.
+- `packages/connectors`: built-in DOM-free data connectors and stream fetchers (no React or UI imports).
+- `packages/ui`: Data sources hub, reusable visualization widgets, charts, and shared controls.
 
 Keep dependencies pointed toward the SDK and core. Shared packages must not import from `apps/extension`.
 
-## Adding a built-in provider
+## Adding a built-in connector
 
-1. Implement a `WidgetProvider` under `packages/providers/src` using exports from `@panodash/widget-sdk`.
-2. Convert remote data into canonical snapshots. Keep provider response shapes inside the adapter.
-3. Put reusable parsing or calculations in `@panodash/core` and reusable provider-neutral controls in `@panodash/ui`.
-4. Register the provider in `packages/providers/src/index.ts`.
+1. Implement a DOM-free `ConnectorDefinition` with one or more `StreamDefinition`s under `packages/connectors/src` using exports from `@panodash/widget-sdk` and `@panodash/core`.
+2. Convert remote data into canonical `StreamFetchResult` facets (`metric`, `metrics`, `feed`, `status`, `progress`). Keep API response shapes inside the connector.
+3. Put reusable parsing, alignment, or calculations in `@panodash/core` and reusable presentation or visualization widgets in `@panodash/ui`.
+4. Register the connector in `packages/connectors/src/index.ts`.
 5. Add unit tests for parsing, validation, error handling, and any calculations.
 6. Document permissions, credentials, OAuth behavior, and privacy impact.
 

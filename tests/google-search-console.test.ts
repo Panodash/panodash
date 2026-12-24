@@ -3,7 +3,7 @@ import {
   extractSearchConsoleMetric,
   normalizeSearchConsoleSite,
   searchConsoleDateRange,
-} from '@panodash/providers/googleSearchConsole';
+} from '@panodash/connectors/googleSearchConsole';
 
 describe('normalizeSearchConsoleSite', () => {
   it('accepts domain and URL-prefix properties', () => {

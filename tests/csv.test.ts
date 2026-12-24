@@ -1,7 +1,7 @@
 import { beforeAll, describe, expect, it } from 'vitest';
 import { parseCsvSamples } from '@panodash/core/csv';
-import { registerBuiltins } from '@panodash/providers';
-import { allProviders } from '@panodash/widget-sdk/registry';
+import { registerBuiltins } from '@panodash/connectors';
+import { allConnectors } from '@panodash/widget-sdk/registry';
 
 describe('parseCsvSamples', () => {
   it('parses the Panodash per-metric export format, skipping the header', () => {
@@ -48,28 +48,31 @@ describe('parseCsvSamples', () => {
   });
 });
 
-describe('provider auth declarations', () => {
+describe('connector auth declarations', () => {
   beforeAll(() => registerBuiltins());
 
-  it('every registered provider declares a valid auth pattern', () => {
-    const valid = new Set(['none', 'local-token', 'pkce', 'confidential']);
-    const providers = allProviders();
-    expect(providers.length).toBeGreaterThan(0);
-    for (const p of providers) {
-      expect(valid.has(p.auth), `${p.type} declares auth`).toBe(true);
+  it('every registered connector declares a valid auth strategy and at least one stream', () => {
+    const valid = new Set(['none', 'secret', 'oauth-pkce', 'oauth-confidential']);
+    const connectors = allConnectors();
+    expect(connectors.length).toBeGreaterThanOrEqual(20);
+    for (const c of connectors) {
+      expect(valid.has(c.auth.kind), `${c.id} declares auth`).toBe(true);
+      expect(c.streams.length, `${c.id} exposes streams`).toBeGreaterThan(0);
     }
   });
 
-  it('credentialed providers declare the expected patterns', () => {
-    const byType = Object.fromEntries(allProviders().map((p) => [p.type, p.auth]));
-    expect(byType['oura']).toBe('local-token');
-    expect(byType['fitbit']).toBe('pkce');
-    expect(byType['withings']).toBe('confidential');
-    expect(byType['whoop']).toBe('confidential');
-    expect(byType['weather']).toBe('none');
-    expect(byType['gitlab-stars']).toBe('none');
-    expect(byType['gitlab-reviews']).toBe('local-token');
-    expect(byType['gitlab-my-mrs']).toBe('local-token');
-    expect(byType['gitlab-todos']).toBe('local-token');
+  it('credentialed connectors declare the expected strategies', () => {
+    const byId = Object.fromEntries(allConnectors().map((c) => [c.id, c.auth.kind]));
+    expect(byId['oura']).toBe('secret');
+    expect(byId['fitbit']).toBe('oauth-pkce');
+    expect(byId['withings']).toBe('oauth-confidential');
+    expect(byId['whoop']).toBe('oauth-confidential');
+    expect(byId['open-meteo']).toBe('none');
+    expect(byId['rss']).toBe('none');
+    expect(byId['manual']).toBe('none');
+    expect(byId['github']).toBe('secret');
+    expect(byId['gitlab']).toBe('secret');
+    expect(byId['linear']).toBe('secret');
+    expect(byId['gmail']).toBe('oauth-confidential');
   });
 });

@@ -18,17 +18,11 @@ data doesn't need a landlord.
 
 ## What it does
 
-- **One field of view** — GitHub and GitLab stars, notifications/to-dos, reviews, PR/MR momentum, cycle time, milestones, branch health, CI failures, issue triage, releases, and first-time contributors
-  alongside REST APIs, Oura, Fitbit, Withings, WHOOP, Linear, RSS, weather,
-  computed metrics, and anything you can type or import.
-- **A memory, not a snapshot** — local time series with sparklines, charts,
-  deltas, goal lines, streaks, and CSV in/out.
-- **Private by architecture** — everything stays in local extension storage
-  and IndexedDB; network requests go only to APIs you configure, behind
-  per-origin permissions. Every credential Panodash holds is listed — and
-  revocable — from one menu.
-- **Yours to extend** — widgets are single-file providers, dashboards share
-  as secret-stripped snippets, and the palette itself is yours to edit.
+- **Decoupled Data sources & composable Widgets** — Manage multiple named accounts per service (e.g. *GitHub — Work* and *GitHub — Personal*) and reusable Data Streams in the top-level **Data sources** hub, then bind any combination of streams to Stat tiles, Multi-Series Trend Charts, Scorecards, Unified Feeds, CI Status Boards, and Milestone Progress widgets.
+- **Cross-source formulas over history** — Compare metrics across accounts or services over time (`a - b`, `pctDiff(a, b)`, `rollingAvg(a - b, '7d')`, `delta(a, '24h')`, `index100(a)`) using a CSP-safe client-side expression engine evaluated retroactively over local IndexedDB history.
+- **One field of view** — 20 built-in connectors spanning GitHub, GitLab, Codecov, Linear, 8 Google services (Sheets, Analytics, Search Console, Calendar, Gmail, YouTube, Ads, Play), Oura, Fitbit, WHOOP, Withings, REST APIs, RSS, Open-Meteo weather, and Manual/CSV streams.
+- **Private by architecture** — Everything stays in local extension storage and IndexedDB; network requests go only to origins you configure, behind per-origin permissions. Every credential Panodash holds is isolated per connection and inspectable or revocable from **Data sources**.
+- **Yours to extend** — Connectors are pure DOM-free TypeScript modules, multi-source widgets share as secret-stripped v2 snippets with stream blueprints, and the palette itself is yours to edit.
 
 ## Repository layout
 
@@ -38,10 +32,10 @@ apps/
   bridge/         Optional self-hostable OAuth bridge
 packages/
   bridge-core/    Reusable OAuth bridge protocol and provider adapters
-  core/           Snapshots, history, storage, calculations, OAuth clients
-  widget-sdk/     Public provider contract and registry
-  providers/      Built-in integrations and widget tiles
-  ui/             Shared dashboard components
+  widget-sdk/     Public connector, stream, and widget contracts + registries
+  core/           Storage, history, alignment, expressions, aggregators, OAuth & bridge clients
+  connectors/     Built-in DOM-free data connectors and stream fetchers
+  ui/             Data sources hub, visualization widgets, charts, shared UI components
 docs/             Architecture, protocol, privacy, editions, hosting, publishing
 store/            Chrome Web Store copy, disclosures, screenshots
 ```
@@ -49,11 +43,10 @@ store/            Chrome Web Store copy, disclosures, screenshots
 The package dependency direction is deliberate:
 
 ```text
-widget-sdk <- core <- ui <- providers <- extension
+widget-sdk <- core <- { connectors, ui } <- extension
 ```
 
-Some packages use more than one package to their left, but shared packages
-never import the extension. The bridge is independently deployable.
+`packages/connectors` has zero dependency on React or `@panodash/ui` so the MV3 service worker stays DOM-free. Shared packages never import the extension. The bridge is independently deployable.
 
 ## Develop
 
@@ -89,13 +82,9 @@ provider-neutral activation response without changing the extension; see
 [docs/bridge-protocol.md](docs/bridge-protocol.md) and
 [docs/hosted-bridge.md](docs/hosted-bridge.md).
 
-## Add a provider
+## Add a connector or widget
 
-If it has a number, it has a place. Implement the `WidgetProvider` contract
-from `@panodash/widget-sdk`, place the built-in integration under
-`packages/providers/src`, then register it in
-`packages/providers/src/index.ts`. Parsing, storage, and calculations belong
-in `@panodash/core`; reusable presentation belongs in `@panodash/ui`.
+If it has a number, feed, status, or milestone, it belongs in a connector. Implement the `ConnectorDefinition` contract from `@panodash/widget-sdk`, place the DOM-free module under `packages/connectors/src`, and register it in `packages/connectors/src/index.ts`. Visualization widgets live in `packages/ui/src/widgets.tsx`. Parsing, storage, alignment, and calculations belong in `@panodash/core`.
 
 See [CONTRIBUTING.md](CONTRIBUTING.md) for the contribution workflow and
 [docs/architecture.md](docs/architecture.md) for system boundaries.

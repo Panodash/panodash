@@ -9,7 +9,7 @@ export const TRACKED_FILES = [
   'apps/bridge/package.json',
   'packages/core/package.json',
   'packages/ui/package.json',
-  'packages/providers/package.json',
+  'packages/connectors/package.json',
   'packages/widget-sdk/package.json',
   'packages/bridge-core/package.json',
 ];
@@ -21,7 +21,7 @@ const PRODUCT_JSON = [
   'apps/bridge/package.json',
   'packages/core/package.json',
   'packages/ui/package.json',
-  'packages/providers/package.json',
+  'packages/connectors/package.json',
   'packages/widget-sdk/package.json',
 ];
 
@@ -31,7 +31,7 @@ const PRODUCT_LOCK_DIRS = [
   'apps/extension',
   'packages/core',
   'packages/ui',
-  'packages/providers',
+  'packages/connectors',
   'packages/widget-sdk',
 ];
 

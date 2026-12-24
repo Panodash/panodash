@@ -1,6 +1,7 @@
-import { useMemo, useState, type CSSProperties } from 'react';
+import { useId, useMemo, useState, type CSSProperties } from 'react';
 import type { BrandColors } from '@panodash/widget-sdk';
 import { auditBrandColors, DEFAULT_BRAND_COLORS } from '@panodash/core/theme';
+import { ModalDialog } from './ModalDialog';
 
 type Field = { key: keyof BrandColors; label: string; role: string };
 
@@ -56,6 +57,7 @@ export function ColorDialog({
   onSave: (colors: BrandColors) => void;
   onClose: () => void;
 }) {
+  const titleId = useId();
   const [draft, setDraft] = useState<BrandColors>(current);
   const valid = FIELDS.every(({ key }) => HEX.test(draft[key]));
   const checks = useMemo(() => (valid ? auditBrandColors(draft) : null), [valid, draft]);
@@ -73,15 +75,14 @@ export function ColorDialog({
   }
 
   return (
-    <div className="overlay" onClick={(event) => event.target === event.currentTarget && onClose()}>
-      <div className="dialog color-dialog" role="dialog" aria-modal="true" aria-label="Color palette">
-        <div className="dialog-header">
-          <div>
-            <h2>Signal palette</h2>
-            <p className="dialog-subtitle">Tune the primitives that drive both light and dark mode.</p>
-          </div>
-          <button type="button" className="icon-button" aria-label="Close" onClick={onClose}>×</button>
+    <ModalDialog className="dialog color-dialog" labelledBy={titleId} onClose={onClose}>
+      <div className="dialog-header">
+        <div>
+          <h1 id={titleId} className="dialog-title">Signal palette</h1>
+          <p className="dialog-subtitle">Tune the primitives that drive both light and dark mode.</p>
         </div>
+        <button type="button" className="icon-button" aria-label="Close" onClick={onClose}>×</button>
+      </div>
 
         <div className="color-preview" style={previewStyle} aria-label="Palette preview">
           <div className="color-preview-mark" aria-hidden="true">
@@ -172,7 +173,6 @@ export function ColorDialog({
             Save palette
           </button>
         </div>
-      </div>
-    </div>
+    </ModalDialog>
   );
 }

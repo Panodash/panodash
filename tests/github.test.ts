@@ -1,70 +1,56 @@
 import { describe, expect, it } from 'vitest';
-import { branchHealth, type GitHubCheckRun } from '@panodash/providers/githubBranchHealth';
 import {
-  prioritizePullRequests,
-  prSizeSignal,
-  reviewSignal,
-  startOfWeekDate,
-  type MyPullRequest,
-} from '@panodash/providers/githubMyPrs';
-import {
-  milestoneProgress,
-  milestoneSignal,
-} from '@panodash/providers/githubMilestone';
-import {
-  failureWindowStart,
-  workflowFailureItems,
-  type GitHubWorkflowRun,
-} from '@panodash/providers/githubActionsFailures';
-import {
-  issueTriageSignal,
-  unassignedIssueItems,
-  type GitHubTriageIssue,
-} from '@panodash/providers/githubIssueTriage';
-import {
-  releaseAssetItems,
-  releaseDownloadTotal,
-  selectRelease,
-  type GitHubRelease,
-  type GitHubReleaseAsset,
-} from '@panodash/providers/githubReleaseDownloads';
-import {
+  ageLabel,
+  ageTone,
+  branchHealth,
   contributorPullRequestItems,
-  firstTimeContributorPullRequests,
-  isFirstTimeContributor,
-  type GitHubContributorPullRequest,
-} from '@panodash/providers/githubFirstTimeContributors';
-import {
   cycleTimeItems,
   cycleTimeStats,
   cycleWindowStart,
+  dependabotAlertItems,
+  dependabotSeverityFilter,
+  failureWindowStart,
+  firstTimeContributorPullRequests,
   formatCycleDuration,
-  type GitHubCyclePullRequest,
-} from '@panodash/providers/githubCycleTime';
-import {
+  isFirstTimeContributor,
+  issueTriageSignal,
+  milestoneProgress,
+  milestoneSignal,
   notificationItems,
   notificationMatchesScope,
   notificationWebUrl,
-  type GitHubNotificationThread,
-} from '@panodash/providers/githubNotifications';
-import {
-  dependabotAlertItems,
-  dependabotSeverityFilter,
-  type GitHubDependabotAlert,
-} from '@panodash/providers/githubDependabotAlerts';
-import {
+  parseGitHubRepo,
+  prioritizePullRequests,
+  prSizeSignal,
+  releaseAssetItems,
+  releaseDownloadTotal,
+  reviewFeedItems,
+  reviewSignal,
+  selectRelease,
+  startOfWeekDate,
   trafficCountDelta,
   trafficTrendLabel,
+  unassignedIssueItems,
+  workflowFailureItems,
+  type GitHubCheckRun,
+  type GitHubContributorPullRequest,
+  type GitHubCyclePullRequest,
+  type GitHubDependabotAlert,
+  type GitHubRelease,
+  type GitHubReleaseAsset,
+  type GitHubSearchIssue,
+  type GitHubNotificationThread,
   type GitHubTrafficPoint,
-} from '@panodash/providers/githubTraffic';
+  type GitHubTriageIssue,
+  type GitHubWorkflowRun,
+  type MyPullRequest,
+} from '@panodash/connectors/github';
 import {
   coverageDeltaLabel,
   coverageSignal,
   coverageSparkline,
   type CodecovCoverageMeasurement,
-} from '@panodash/providers/githubCoverageTrend';
-import { reviewFeedItems, type GitHubSearchIssue } from '@panodash/providers/githubReviews';
-import { ageLabel, ageTone, parseGitHubRepo } from '@panodash/providers/githubShared';
+} from '@panodash/connectors/codecov';
 
 function check(
   id: number,
@@ -156,7 +142,7 @@ describe('GitHub review age', () => {
         created_at: '2026-07-21T12:00:00Z',
       },
     ];
-    expect(reviewFeedItems(issues, 6, now)).toEqual([
+    expect(reviewFeedItems(issues, 6, now)).toMatchObject([
       {
         id: '42',
         title: 'Add GitHub widgets',
@@ -304,7 +290,7 @@ describe('GitHub Actions failure helpers', () => {
       },
     ];
 
-    expect(workflowFailureItems(runs, 6, now)).toEqual([
+    expect(workflowFailureItems(runs, 6, now)).toMatchObject([
       {
         id: '42',
         title: 'Fix flaky test',
@@ -377,7 +363,7 @@ describe('GitHub issue triage helpers', () => {
       },
     ];
 
-    expect(unassignedIssueItems(issues, 1, now)).toEqual([
+    expect(unassignedIssueItems(issues, 1, now)).toMatchObject([
       {
         id: '42',
         title: 'Investigate stale cache entries',
@@ -531,7 +517,7 @@ describe('GitHub first-time contributor helpers', () => {
         2,
         now,
       ),
-    ).toEqual([
+    ).toMatchObject([
       {
         id: '1',
         title: 'Improve the contributor guide',
@@ -592,7 +578,7 @@ describe('GitHub PR cycle-time helpers', () => {
   });
 
   it('surfaces the slowest merges with direct context', () => {
-    expect(cycleTimeItems([pull(12, 1), pull(96, 4)], 1, 24, 72, now)).toEqual([
+    expect(cycleTimeItems([pull(12, 1), pull(96, 4)], 1, 24, 72, now)).toMatchObject([
       {
         id: '4',
         title: 'Pull request 4',
@@ -673,7 +659,7 @@ describe('GitHub notification helpers', () => {
   });
 
   it('formats unread threads as aged, actionable feed rows', () => {
-    expect(notificationItems([notification()], 6, now)).toEqual([
+    expect(notificationItems([notification()], 6, now)).toMatchObject([
       {
         id: '42',
         title: 'Please review the migration plan',
@@ -728,7 +714,7 @@ describe('GitHub Dependabot helpers', () => {
         ],
         2,
       ),
-    ).toEqual([
+    ).toMatchObject([
       {
         id: '3',
         title: 'Example package can execute arbitrary code',

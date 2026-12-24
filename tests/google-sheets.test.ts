@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
-import { extractSheetMetric, parseSpreadsheetId } from '@panodash/providers/googleSheets';
-import { resolveGoogleCredentialKey } from '@panodash/providers/googleShared';
+import { extractSheetMetric, parseSpreadsheetId } from '@panodash/connectors/googleSheets';
+import { GOOGLE_GROUP } from '@panodash/connectors/googleShared';
+import { googleSheetsConnector } from '@panodash/connectors/googleSheets';
 
 describe('parseSpreadsheetId', () => {
   it('extracts spreadsheet ids from full Google Sheets URLs', () => {
@@ -35,12 +36,12 @@ describe('extractSheetMetric', () => {
   });
 });
 
-describe('resolveGoogleCredentialKey', () => {
-  it('defaults to shared service-level slot and isolates separate-account widgets', () => {
-    expect(resolveGoogleCredentialKey('w-1', {}, 'google-sheets')).toBe('service:google-sheets');
-    expect(resolveGoogleCredentialKey('w-1', { accountScope: 'shared' }, 'google-sheets')).toBe(
-      'service:google-sheets',
-    );
-    expect(resolveGoogleCredentialKey('w-1', { accountScope: 'separate' }, 'google-sheets')).toBe('w-1');
+describe('Google Sheets connector metadata', () => {
+  it('belongs to the visual Google group while keeping its own bridge provider scope', () => {
+    expect(googleSheetsConnector.group).toEqual(GOOGLE_GROUP);
+    expect(googleSheetsConnector.auth.kind).toBe('oauth-confidential');
+    if (googleSheetsConnector.auth.kind === 'oauth-confidential') {
+      expect(googleSheetsConnector.auth.bridgeProviderId).toBe('google-sheets');
+    }
   });
 });

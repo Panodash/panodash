@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { extractGmailLabelCount, extractGmailThreadCount } from '@panodash/providers/gmail';
+import { extractGmailLabelCount, extractGmailThreadCount } from '@panodash/connectors/gmail';
 
 describe('Gmail response parsing', () => {
   it('extracts unread inbox, all unread, and starred counts from label metadata', () => {

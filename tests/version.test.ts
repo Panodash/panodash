@@ -28,7 +28,7 @@ function fixture(): Record<string, string> {
       'apps/extension': { name: '@panodash/extension', version: '0.1.0' },
       'packages/core': { name: '@panodash/core', version: '0.1.0' },
       'packages/ui': { name: '@panodash/ui', version: '0.1.0' },
-      'packages/providers': { name: '@panodash/providers', version: '0.1.0' },
+      'packages/connectors': { name: '@panodash/connectors', version: '0.1.0' },
       'packages/widget-sdk': { name: '@panodash/widget-sdk', version: '0.1.0' },
       'packages/bridge-core': { name: '@panodash/bridge-core', version: '0.2.0' },
       'node_modules/typescript': { version: '5.6.3' },
@@ -63,7 +63,7 @@ function fixture(): Record<string, string> {
     'apps/bridge/package.json': packageJson('@panodash/bridge', '0.1.0'),
     'packages/core/package.json': packageJson('@panodash/core', '0.1.0'),
     'packages/ui/package.json': packageJson('@panodash/ui', '0.1.0'),
-    'packages/providers/package.json': packageJson('@panodash/providers', '0.1.0'),
+    'packages/connectors/package.json': packageJson('@panodash/connectors', '0.1.0'),
     'packages/widget-sdk/package.json': packageJson('@panodash/widget-sdk', '0.1.0'),
     'packages/bridge-core/package.json': packageJson('@panodash/bridge-core', '0.2.0'),
   };

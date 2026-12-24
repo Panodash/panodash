@@ -6,27 +6,27 @@ Panodash is designed around data minimization: it has no Panodash account, analy
 
 The extension may store the following in Chrome's local extension storage:
 
-- dashboard layout, theme, and widget settings;
-- provider URLs, tokens, or credentials entered by the user;
-- current metric snapshots and bounded history;
-- optional OAuth bridge URL and opaque session handles.
+- dashboard layout, theme, palette, named connections, data streams, and widget bindings;
+- API keys, tokens, or credentials entered by the user (stored per connection in isolated vault keys outside `settings`);
+- latest stream snapshots (`stream-snapshot:<streamId>`) and bounded time-series history in IndexedDB (`panodash-history-v2`);
+- optional OAuth bridge URL and per-connection opaque session handles.
 
 Two things are kept only in Chrome's session storage, which lives in memory, is never written to disk, and is cleared when the browser closes:
 
 - the short-lived provider access token a bridge hands back, so it is not left on disk between browser sessions;
-- a bridge connection that is waiting for the user to finish on the bridge operator's page: the code shown in the widget, the link to that page, and the secrets that tie the attempt to this browser.
+- a bridge connection that is waiting for the user to finish on the bridge operator's page: the pairing code, the link to that page, and the secrets that tie the attempt to this browser.
 
-The local data remains in the browser profile unless the user exports it, shares a sanitized dashboard, or Chrome synchronizes the profile independently of Panodash. Removing the extension normally removes its extension storage; users can also remove widgets or clear data from the dashboard.
+The local data remains in the browser profile unless the user exports it, shares a sanitized widget snippet, or Chrome synchronizes the profile independently of Panodash. Removing a widget from the dashboard preserves its underlying data streams and history; deleting a stream or connection from **Data sources** removes its stored history or credentials immediately.
 
 ## Managing stored credentials
 
-The dashboard's ⋯ menu lists every credential the extension holds under **Data sources**: shared provider tokens, per-widget OAuth authorizations, and bridge sessions. Each can be supplied, replaced, or removed there, and removing one deletes it from extension storage immediately.
+The top-level **Data sources** button in the dashboard header (and the ⋯ menu) opens a dedicated hub with **Connections**, **Streams**, and **Auth bridge** tabs listing every credential the extension holds: per-connection API tokens (`secret:<connectionId>`), direct OAuth authorizations (`oauth:<connectionId>`), and bridge sessions (`bridge:<connectionId>`). Each connection can be created, renamed, tested, rotated, or deleted there, and deleting one removes its credential from extension storage immediately.
 
-That surface never displays a saved secret. It shows only a masked tail and the date it was stored — enough to tell two tokens apart, not enough to reuse one. Credentials are stored outside the settings object, so a dashboard export does not contain them and cannot restore one that has been removed. Removing a token or a direct OAuth authorization here does not revoke it at the provider; that remains a separate step the user performs there. Removing a bridge session does ask the bridge to revoke it, as described under OAuth bridge.
+That surface never displays a saved secret. It shows only a masked tail and the date it was stored — enough to tell two tokens apart, not enough to reuse one. Credentials are stored outside the settings object, so a dashboard export or shared widget snippet never contains them and cannot restore one that has been removed. Removing a token or a direct OAuth authorization here does not revoke it at the provider; that remains a separate step the user performs there. Removing a bridge session does ask the bridge to revoke it, as described under OAuth bridge.
 
 ## Network activity
 
-Panodash contacts only services needed by configured widgets, such as provider APIs, custom endpoints, weather services, or a bridge selected by the user. Optional host permissions are requested in response to user configuration. Panodash does not sell data, use it for advertising, or combine it into an operator-controlled profile.
+Panodash contacts only services needed by configured, active data streams, such as provider APIs, custom endpoints, weather services, or a bridge selected by the user. Optional host permissions are requested in response to user configuration. Panodash does not sell data, use it for advertising, or combine it into an operator-controlled profile.
 
 ## OAuth bridge
 

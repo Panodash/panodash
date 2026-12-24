@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { extractGa4MetricValue, parseGa4PropertyId } from '@panodash/providers/googleAnalytics';
+import { extractGa4MetricValue, parseGa4PropertyId } from '@panodash/connectors/googleAnalytics';
 
 describe('parseGa4PropertyId', () => {
   it('accepts numeric property ids with or without the properties/ prefix', () => {

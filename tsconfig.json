@@ -12,8 +12,8 @@
       "@panodash/core/*": ["packages/core/src/*"],
       "@panodash/widget-sdk": ["packages/widget-sdk/src/index.ts"],
       "@panodash/widget-sdk/*": ["packages/widget-sdk/src/*"],
-      "@panodash/providers": ["packages/providers/src/index.ts"],
-      "@panodash/providers/*": ["packages/providers/src/*"],
+      "@panodash/connectors": ["packages/connectors/src/index.ts"],
+      "@panodash/connectors/*": ["packages/connectors/src/*"],
       "@panodash/ui": ["packages/ui/src/index.ts"],
       "@panodash/ui/*": ["packages/ui/src/*"]
     },

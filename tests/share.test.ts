@@ -1,142 +1,255 @@
 import { beforeAll, describe, expect, it } from 'vitest';
-import { registerBuiltins } from '@panodash/providers';
-import { sanitizeConfig, snippetToInstance, widgetToSnippet } from '@panodash/core/share';
-import { getProvider } from '@panodash/widget-sdk/registry';
-import type { WidgetInstance } from '@panodash/widget-sdk';
+import { registerBuiltins } from '@panodash/connectors';
+import { registerBuiltinWidgets } from '@panodash/ui/widgets';
+import {
+  materializeSnippet,
+  parseWidgetSnippet,
+  sanitizeFieldsConfig,
+  widgetToSnippet,
+} from '@panodash/core/share';
+import { getStreamDefinition } from '@panodash/widget-sdk/registry';
+import type { DataStream, WidgetInstance } from '@panodash/widget-sdk';
 
 beforeAll(() => {
   registerBuiltins();
+  registerBuiltinWidgets();
 });
 
-function restWidget(): WidgetInstance {
+function restStream(overrides: Partial<DataStream> = {}): DataStream {
   return {
-    id: 'w-1',
-    type: 'rest-api',
-    title: 'GitHub stars',
-    size: { w: 2, h: 1 },
-    goal: { value: 2000, direction: 'at-least' },
+    id: 'str-rest-1',
+    connectorId: 'rest-api',
+    streamType: 'json-metric',
+    connectionId: 'conn-private-secret',
+    name: 'GitHub stars',
+    pollMinutes: 60,
+    createdAt: 1,
     config: {
-      label: 'GitHub stars',
       url: 'https://api.github.com/repos/x/y',
       valuePath: 'stargazers_count',
       method: 'GET',
-      headers: 'Authorization: Bearer SECRET',
+      headers: 'Authorization: Bearer SUPER_SECRET_TOKEN',
       body: '',
       unit: '',
       decimals: 0,
       direction: 'up-good',
-      pollMinutes: 60,
+    },
+    ...overrides,
+  };
+}
+
+function statWidget(streamId: string): WidgetInstance {
+  return {
+    id: 'w-1',
+    widgetType: 'stat',
+    title: 'GitHub stars',
+    size: { w: 2, h: 1 },
+    options: {},
+    goal: { value: 2000, direction: 'at-least' },
+    bindings: {
+      series: [{ alias: 'a', streamId }],
     },
   };
 }
 
-describe('widgetToSnippet', () => {
-  it('exports type, title, size, goal, and declared config', () => {
-    const snippet = widgetToSnippet(restWidget());
+describe('widgetToSnippet (v2)', () => {
+  it('exports v2 widget metadata, stream blueprints, and strips sensitive fields & connection IDs', () => {
+    const stream = restStream();
+    const snippet = widgetToSnippet(statWidget(stream.id), [stream]);
+
     expect(snippet.app).toBe('panodash');
     expect(snippet.kind).toBe('widget');
-    expect(snippet.widget.type).toBe('rest-api');
+    expect(snippet.version).toBe(2);
+    expect(snippet.widget.widgetType).toBe('stat');
     expect(snippet.widget.title).toBe('GitHub stars');
     expect(snippet.widget.size).toEqual({ w: 2, h: 1 });
     expect(snippet.widget.goal).toEqual({ value: 2000, direction: 'at-least' });
-    expect(snippet.widget.config.url).toBe('https://api.github.com/repos/x/y');
+
+    expect(snippet.streamBlueprints).toHaveLength(1);
+    expect(snippet.streamBlueprints[0].ref).toBe('s1');
+    expect(snippet.streamBlueprints[0].config.url).toBe('https://api.github.com/repos/x/y');
+    expect(snippet.streamBlueprints[0].config.headers).toBeFalsy();
+    expect(snippet.widget.bindings.series?.[0].streamId).toBe('s1');
+
+    const serialized = JSON.stringify(snippet);
+    expect(serialized).not.toContain('SUPER_SECRET_TOKEN');
+    expect(serialized).not.toContain('conn-private-secret');
   });
 
-  it('NEVER exports sensitive free-text fields (REST headers with a bearer token)', () => {
-    const snippet = widgetToSnippet(restWidget());
-    expect(JSON.stringify(snippet)).not.toContain('SECRET');
-    expect(snippet.widget.config.headers).toBe(''); // provider default
-  });
-
-  it('NEVER exports password fields (Linear API key)', () => {
-    const snippet = widgetToSnippet({
-      id: 'w-2',
-      type: 'linear-tasks',
+  it('exports multi-source cross-account comparison charts with derived formulas intact', () => {
+    const workStars: DataStream = {
+      id: 'str-work',
+      connectorId: 'github',
+      streamType: 'repo-stars',
+      connectionId: 'conn-gh-work',
+      name: 'Work repo stars',
+      pollMinutes: 60,
+      createdAt: 1,
+      config: { repo: 'acme/platform' },
+    };
+    const personalStars: DataStream = {
+      id: 'str-personal',
+      connectorId: 'github',
+      streamType: 'repo-stars',
+      connectionId: 'conn-gh-personal',
+      name: 'OSS repo stars',
+      pollMinutes: 60,
+      createdAt: 1,
+      config: { repo: 'me/tool' },
+    };
+    const chart: WidgetInstance = {
+      id: 'w-diff',
+      widgetType: 'chart',
+      title: 'Work vs OSS spread',
       size: { w: 2, h: 2 },
-      config: { apiKey: 'lin_api_SUPERSECRET', maxItems: 6, pollMinutes: 15 },
-    });
-    expect(JSON.stringify(snippet)).not.toContain('SUPERSECRET');
-    expect(snippet.widget.config.apiKey).toBe(''); // provider default
-    expect(snippet.widget.config.maxItems).toBe(6);
-  });
+      options: { rangeDays: 30, normalize: false },
+      bindings: {
+        series: [
+          { alias: 'a', streamId: workStars.id },
+          { alias: 'b', streamId: personalStars.id },
+        ],
+        derived: [
+          {
+            id: 'd1',
+            label: 'Spread',
+            expression: 'a - b',
+            alignment: { kind: 'bucket', interval: 'day', agg: 'last', carryForward: true },
+          },
+        ],
+      },
+    };
 
-  it('blanks widget-reference fields (computed sources)', () => {
-    const snippet = widgetToSnippet({
-      id: 'w-3',
-      type: 'computed',
-      size: { w: 1, h: 1 },
-      config: { label: 'Avg', operation: 'weekly-average', sourceA: 'w-someone-elses-id', sourceB: '', unit: '', decimals: 0, direction: 'up-good', pollMinutes: 15 },
-    });
-    expect(snippet.widget.config.sourceA).toBe('');
-    expect(snippet.widget.config.operation).toBe('weekly-average');
+    const snippet = widgetToSnippet(chart, [workStars, personalStars]);
+    expect(snippet.streamBlueprints).toHaveLength(2);
+    expect(snippet.widget.bindings.series?.map((s) => s.streamId)).toEqual(['s1', 's2']);
+    expect(snippet.widget.bindings.derived?.[0].expression).toBe('a - b');
+    expect(JSON.stringify(snippet)).not.toContain('conn-gh-work');
+    expect(JSON.stringify(snippet)).not.toContain('conn-gh-personal');
   });
 });
 
-describe('snippetToInstance', () => {
-  it('round-trips a shared widget with a fresh id', () => {
-    const original = restWidget();
-    const text = JSON.stringify(widgetToSnippet(original));
-    const { instance, provider } = snippetToInstance(text);
-    expect(provider.type).toBe('rest-api');
-    expect(instance.id).not.toBe(original.id);
-    expect(instance.title).toBe('GitHub stars');
-    expect(instance.size).toEqual({ w: 2, h: 1 });
-    expect(instance.goal).toEqual({ value: 2000, direction: 'at-least' });
-    expect(instance.config.valuePath).toBe('stargazers_count');
+describe('parseWidgetSnippet & materializeSnippet (v2)', () => {
+  it('round-trips a multi-source snippet and maps blueprints to existing or new streams', () => {
+    const sA = restStream({ id: 'str-a', name: 'Source A' });
+    const sB = restStream({ id: 'str-b', name: 'Source B' });
+    const widget: WidgetInstance = {
+      id: 'w-orig',
+      widgetType: 'chart',
+      title: 'A minus B',
+      size: { w: 2, h: 2 },
+      options: { rangeDays: 90, normalize: true },
+      bindings: {
+        series: [
+          { alias: 'a', streamId: sA.id },
+          { alias: 'b', streamId: sB.id },
+        ],
+        derived: [
+          {
+            id: 'd1',
+            label: 'Diff',
+            expression: 'a - b',
+            alignment: { kind: 'carry-forward' },
+          },
+        ],
+      },
+    };
+
+    const parsed = parseWidgetSnippet(JSON.stringify(widgetToSnippet(widget, [sA, sB])));
+    expect(parsed.widgetDef.type).toBe('chart');
+    expect(parsed.streamBlueprints).toHaveLength(2);
+
+    const { newStreams, widget: materialized } = materializeSnippet(parsed, {
+      s1: { mode: 'existing', streamId: 'my-existing-stream' },
+      s2: { mode: 'create', connectionId: 'my-conn-2', name: 'Imported Source B' },
+    });
+
+    expect(materialized.id).not.toBe(widget.id);
+    expect(newStreams).toHaveLength(1);
+    expect(newStreams[0].connectionId).toBe('my-conn-2');
+    expect(newStreams[0].name).toBe('Imported Source B');
+    expect(materialized.bindings.series?.[0].streamId).toBe('my-existing-stream');
+    expect(materialized.bindings.series?.[1].streamId).toBe(newStreams[0].id);
+    expect(materialized.bindings.derived?.[0].expression).toBe('a - b');
+    expect(materialized.options.normalize).toBe(true);
   });
 
-  it('ignores secrets smuggled into a hand-crafted snippet', () => {
+  it('strips smuggled secrets and unknown keys from pasted snippets', () => {
     const text = JSON.stringify({
       app: 'panodash',
       kind: 'widget',
-      version: 1,
+      version: 2,
       widget: {
-        type: 'linear-tasks',
-        size: { w: 2, h: 2 },
-        config: { apiKey: 'attacker-planted', maxItems: 4, injected: 'nope' },
+        widgetType: 'stat',
+        size: { w: 99, h: -4 },
+        goal: { value: 'nan', direction: 'sideways' },
+        options: {},
+        bindings: { series: [{ alias: 'a', streamId: 's1' }] },
       },
+      streamBlueprints: [
+        {
+          ref: 's1',
+          connectorId: 'rest-api',
+          streamType: 'json-metric',
+          name: 'API',
+          config: {
+            url: 'https://example.com/api',
+            headers: 'Authorization: Bearer planted',
+            injected: 'nope',
+          },
+          pollMinutes: 30,
+        },
+      ],
     });
-    const { instance } = snippetToInstance(text);
-    expect(instance.config.apiKey).toBe('');
-    expect(instance.config.maxItems).toBe(4);
-    expect('injected' in instance.config).toBe(false);
+
+    const parsed = parseWidgetSnippet(text);
+    expect(parsed.widget.size).toEqual({ w: 4, h: 1 });
+    expect(parsed.widget.goal).toBeUndefined();
+    expect(parsed.streamBlueprints[0].config.headers).toBeFalsy();
+    expect('injected' in parsed.streamBlueprints[0].config).toBe(false);
   });
 
-  it('rejects non-JSON, non-snippets, and unknown widget types', () => {
-    expect(() => snippetToInstance('not json')).toThrow(/JSON/);
-    expect(() => snippetToInstance('{"kind":"backup"}')).toThrow(/snippet/);
-    expect(() => snippetToInstance(JSON.stringify({ kind: 'widget', widget: { type: 'from-the-future' } }))).toThrow(
-      /from-the-future/,
+  it('rejects non-JSON, non-v2 snippets, unknown widgets, and unknown streams', () => {
+    expect(() => parseWidgetSnippet('not json')).toThrow(/JSON/);
+    expect(() => parseWidgetSnippet('{"app":"panodash","kind":"widget","version":1}')).toThrow(
+      /v2 widget snippet/,
     );
+    expect(() =>
+      parseWidgetSnippet(
+        JSON.stringify({
+          app: 'panodash',
+          kind: 'widget',
+          version: 2,
+          widget: { widgetType: 'from-the-future', size: { w: 1, h: 1 }, options: {}, bindings: {} },
+          streamBlueprints: [],
+        }),
+      ),
+    ).toThrow(/from-the-future/);
+    expect(() =>
+      parseWidgetSnippet(
+        JSON.stringify({
+          app: 'panodash',
+          kind: 'widget',
+          version: 2,
+          widget: { widgetType: 'stat', size: { w: 1, h: 1 }, options: {}, bindings: {} },
+          streamBlueprints: [
+            { ref: 's1', connectorId: 'mystery', streamType: 'foo', name: 'x', config: {}, pollMinutes: 15 },
+          ],
+        }),
+      ),
+    ).toThrow(/mystery\/foo/);
   });
 
-  it('clamps absurd sizes and drops malformed goals', () => {
-    const text = JSON.stringify({
-      kind: 'widget',
-      widget: {
-        type: 'clock',
-        size: { w: 99, h: -3 },
-        goal: { value: 'not-a-number', direction: 'sideways' },
-        config: { hour12: '24' },
-      },
-    });
-    const { instance } = snippetToInstance(text);
-    expect(instance.size).toEqual({ w: 4, h: 1 });
-    expect(instance.goal).toBeUndefined();
-    expect(instance.config.hour12).toBe('24');
-  });
-
-  it('coerces field values to their declared shapes', () => {
-    const provider = getProvider('rest-api')!;
-    const config = sanitizeConfig(provider, {
-      pollMinutes: '45',
-      decimals: 2,
+  it('coerces field values to their declared shapes in sanitizeFieldsConfig', () => {
+    const def = getStreamDefinition('rest-api', 'json-metric')!;
+    const config = sanitizeFieldsConfig(def.configFields, def.defaultConfig, {
+      decimals: '2',
       direction: 'bogus-option',
       url: 12345,
+      headers: 'Secret: should-strip',
     });
-    expect(config.pollMinutes).toBe(45);
     expect(config.decimals).toBe(2);
-    expect(config.direction).toBe('up-good'); // invalid select value → default
-    expect(config.url).toBe('12345'); // stringified
+    expect(config.direction).toBe('up-good');
+    expect(config.url).toBe('12345');
+    expect(config.headers).toBeFalsy();
   });
 });

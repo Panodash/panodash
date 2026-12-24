@@ -1,23 +1,23 @@
 import { storageGet, storageKeys, storageRemove, storageSet } from './storage';
 
-interface LocalConnection {
+interface StoredSecret {
   secret: string;
   updatedAt: number;
 }
 
-const PREFIX = 'connection:';
+const PREFIX = 'secret:';
 
 /** What management surfaces are allowed to see about a saved secret: enough
  *  to recognise which token is stored, never enough to reuse it. */
-export interface ConnectionMeta {
-  id: string;
+export interface ConnectionSecretMeta {
+  connectionId: string;
   updatedAt: number;
   /** Masked tail, e.g. '••••4f21'. Short secrets are masked entirely. */
   hint: string;
 }
 
-function connectionKey(id: string): string {
-  return `${PREFIX}${id}`;
+function secretKey(connectionId: string): string {
+  return `${PREFIX}${connectionId}`;
 }
 
 /** Mask a secret down to a recognisable tail. Pure — unit tested. */
@@ -27,41 +27,45 @@ export function maskSecret(secret: string): string {
   return `••••${trimmed.slice(-4)}`;
 }
 
-export async function getConnectionSecret(id: string): Promise<string | undefined> {
-  const connection = await storageGet<LocalConnection>(connectionKey(id));
-  const secret = connection?.secret.trim();
+export async function getConnectionSecret(connectionId: string): Promise<string | undefined> {
+  const entry = await storageGet<StoredSecret>(secretKey(connectionId));
+  const secret = entry?.secret.trim();
   return secret || undefined;
 }
 
-export async function hasLocalConnection(id: string): Promise<boolean> {
-  return !!(await getConnectionSecret(id));
+export async function hasConnectionSecret(connectionId: string): Promise<boolean> {
+  return !!(await getConnectionSecret(connectionId));
 }
 
-export async function getConnectionMeta(id: string): Promise<ConnectionMeta | undefined> {
-  const connection = await storageGet<LocalConnection>(connectionKey(id));
-  const secret = connection?.secret.trim();
+export async function getConnectionSecretMeta(
+  connectionId: string,
+): Promise<ConnectionSecretMeta | undefined> {
+  const entry = await storageGet<StoredSecret>(secretKey(connectionId));
+  const secret = entry?.secret.trim();
   if (!secret) return undefined;
-  return { id, updatedAt: connection!.updatedAt, hint: maskSecret(secret) };
+  return { connectionId, updatedAt: entry!.updatedAt, hint: maskSecret(secret) };
 }
 
-/** Metadata for every saved connection, including ones whose provider is no
- *  longer registered — those would otherwise be unreachable secrets. */
-export async function listConnectionMeta(): Promise<ConnectionMeta[]> {
+/** Metadata for every saved secret, including orphans whose connection was removed. */
+export async function listConnectionSecretMeta(): Promise<ConnectionSecretMeta[]> {
   const keys = await storageKeys(PREFIX);
   const entries = await Promise.all(
-    keys.map((key) => getConnectionMeta(key.slice(PREFIX.length))),
+    keys.map((key) => getConnectionSecretMeta(key.slice(PREFIX.length))),
   );
   return entries
-    .filter((entry): entry is ConnectionMeta => !!entry)
-    .sort((a, b) => a.id.localeCompare(b.id));
+    .filter((entry): entry is ConnectionSecretMeta => !!entry)
+    .sort((a, b) => a.connectionId.localeCompare(b.connectionId));
 }
 
-export async function saveLocalConnection(id: string, secret: string): Promise<void> {
+export async function saveConnectionSecret(connectionId: string, secret: string): Promise<void> {
   const trimmed = secret.trim();
   if (!trimmed) throw new Error('Connection secret cannot be empty');
-  await storageSet(connectionKey(id), { secret: trimmed, updatedAt: Date.now() } satisfies LocalConnection);
+  await storageSet(secretKey(connectionId), {
+    secret: trimmed,
+    updatedAt: Date.now(),
+  } satisfies StoredSecret);
 }
 
-export async function removeLocalConnection(id: string): Promise<void> {
-  await storageRemove(connectionKey(id));
+export async function removeConnectionSecret(connectionId: string): Promise<void> {
+  await storageRemove(secretKey(connectionId));
 }

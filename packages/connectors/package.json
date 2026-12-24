@@ -1,0 +1,14 @@
+{
+  "name": "@panodash/connectors",
+  "private": true,
+  "version": "0.7.1",
+  "type": "module",
+  "exports": {
+    ".": "./src/index.ts",
+    "./*": "./src/*"
+  },
+  "dependencies": {
+    "@panodash/core": "*",
+    "@panodash/widget-sdk": "*"
+  }
+}

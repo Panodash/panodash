@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { pickWhoopValue, type WhoopRecord } from '@panodash/providers/whoop';
+import { pickWhoopValue, type WhoopRecord } from '@panodash/connectors/whoop';
 
 describe('pickWhoopValue', () => {
   it('takes the newest SCORED record (records arrive newest-first)', () => {

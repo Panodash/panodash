@@ -3,7 +3,7 @@ import { bucketSamples, computeDelta, computeStreak, niceTicks } from '@panodash
 import type { Sample } from '@panodash/widget-sdk';
 
 function mk(values: number[], stepMs = 60_000, start = 0): Sample[] {
-  return values.map((value, i) => ({ widgetId: 'w', t: start + i * stepMs, value }));
+  return values.map((value, i) => ({ seriesKey: 'str-1', t: start + i * stepMs, value }));
 }
 
 describe('bucketSamples', () => {
@@ -45,9 +45,9 @@ describe('computeDelta', () => {
   it('compares against the sample nearest to the lookback', () => {
     const day = 24 * 60 * 60 * 1000;
     const samples: Sample[] = [
-      { widgetId: 'w', t: 0, value: 100 },
-      { widgetId: 'w', t: day, value: 110 },
-      { widgetId: 'w', t: 2 * day, value: 130 },
+      { seriesKey: 'str-1', t: 0, value: 100 },
+      { seriesKey: 'str-1', t: day, value: 110 },
+      { seriesKey: 'str-1', t: 2 * day, value: 130 },
     ];
     const delta = computeDelta(samples, day);
     expect(delta).not.toBeNull();
@@ -71,7 +71,7 @@ describe('computeStreak', () => {
   function daily(values: number[], endOffsetDays = 0): Sample[] {
     // values[last] lands on `now - endOffsetDays` days, one sample per day
     return values.map((value, i) => ({
-      widgetId: 'w',
+      seriesKey: 'str-1',
       t: now - (values.length - 1 - i + endOffsetDays) * day,
       value,
     }));
@@ -94,8 +94,8 @@ describe('computeStreak', () => {
     // two samples today: mid-day 4,000 then 8,800 — day counts as met
     const samples = [
       ...daily([9000], 1),
-      { widgetId: 'w', t: now - 3600_000, value: 4000 },
-      { widgetId: 'w', t: now - 60_000, value: 8800 },
+      { seriesKey: 'str-1', t: now - 3600_000, value: 4000 },
+      { seriesKey: 'str-1', t: now - 60_000, value: 8800 },
     ];
     expect(computeStreak(samples, goal, now)).toBe(2);
   });

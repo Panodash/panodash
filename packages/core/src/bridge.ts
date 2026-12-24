@@ -1,7 +1,7 @@
 import { getSettings, storageGet, storageKeys, storageRemove, storageSet } from './storage';
 import { sessionGet, sessionRemove, sessionSet } from './sessionStorage';
 import { launchAuthFlow, pkcePair } from './oauth';
-import type { Snapshot } from '@panodash/widget-sdk';
+import type { StreamFetchResult } from '@panodash/widget-sdk';
 
 /**
  * Client for the optional auth bridge (apps/bridge): confidential-OAuth
@@ -126,7 +126,7 @@ export function parseBridgeActivationRequired(
 
 /** Convert an activation exception into the provider-neutral snapshot shape
  * rendered by WidgetShell. Returns null for unrelated failures. */
-export function bridgeActivationSnapshot(error: unknown): Snapshot | null {
+export function bridgeActivationSnapshot(error: unknown): StreamFetchResult | null {
   if (!(error instanceof BridgeActivationRequiredError)) return null;
   return {
     fetchedAt: Date.now(),

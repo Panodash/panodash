@@ -3,7 +3,7 @@ import {
   buildGoogleAdsQuery,
   extractGoogleAdsMetric,
   parseGoogleAdsCustomerId,
-} from '@panodash/providers/googleAds';
+} from '@panodash/connectors/googleAds';
 
 describe('Google Ads helpers', () => {
   it('parses 10-digit customer ids with or without hyphens', () => {

@@ -1,9 +1,9 @@
 import { describe, expect, it } from 'vitest';
 import { addDays, ymdLocal } from '@panodash/core/dates';
 import { base64url, expiryFrom } from '@panodash/core/oauth';
-import { describeWmo } from '@panodash/providers/weather';
-import { latestOuraValue } from '@panodash/providers/oura';
-import { latestWithingsKg } from '@panodash/providers/withings';
+import { describeWmo } from '@panodash/connectors/openMeteo';
+import { latestOuraValue } from '@panodash/connectors/oura';
+import { latestWithingsKg } from '@panodash/connectors/withings';
 
 describe('dates', () => {
   it('formats local YYYY-MM-DD', () => {

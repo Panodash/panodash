@@ -6,6 +6,24 @@ Notable changes to Panodash are documented here. The product version and the `@p
 
 ### Product
 
+### @panodash/bridge-core
+
+- Bridge protocol v2: `POST /v2/auth/:provider/start` and `POST /v2/auth/complete` bind a connection to a PKCE verifier, so the session handle is never placed in a URL. `GET /v1/providers` advertises `protocols` and `pairing`. v1 is unchanged and still served.
+- Bridge protocol v2: optional pairing. `POST /v2/pairings` lets a hosted operator link each new connection to an account on its own page, in a normal tab, before provider consent. `@panodash/bridge-core` exports `approvePairing`, `denyPairing`, and `readPairing` for that page, and a `pairing` option. The reference bridge does not use pairing.
+- `@panodash/bridge-core` (breaking for `Store` implementers): `Store` requires pairing methods and `pruneExpired`, which replaces `prunePending`; `PendingRecord.expiresAt` is required. Added `stateTtlMs`.
+- Bridge: a provider grant is revoked when the bridge cannot keep the connection it was created for, instead of being left live with no session.
+- `@panodash/bridge-core` (breaking for `Store` implementers): `Store` requires `acquireRefreshLease`, `commitRefresh`, and `releaseRefreshLease`. Bridge instances sharing one store now spend a rotating refresh token once; requests that lose the lease wait for the stored result and answer `503` after ten seconds.
+- `@panodash/bridge-core`: added `@panodash/bridge-core/testing` with framework-free conformance checks for `Store` implementations.
+- Bridge: disconnecting revokes the authorization at WHOOP or Withings after deleting the session. `revokeSession` exposes the same teardown, and provider adapters may implement `revoke` and return `providerUserId`.
+- `@panodash/bridge-core`: `authorizeSession` may refuse with any `4xx`/`5xx` status and body, and may return a `subject` that is stored with the session and passed back on token requests.
+- `@panodash/bridge-core`: added `createBridgeHandler` for mounting the bridge in an existing server, `GET /readyz` backed by `readinessCheck`, and an `onEvent` hook whose events carry no credentials or identifiers.
+- Bridge: a provider outage, timeout, or throttling no longer deletes sessions. The token endpoint answers `503` with `Retry-After` and only a provider's rejection of the refresh token itself disconnects a user.
+- Bridge: concurrent token requests for one session share a single provider refresh, so a burst of new tabs cannot spend a rotating refresh token twice.
+- `@panodash/bridge-core`: added `ProviderError`, `trustProxy`, `onError`, `clientAddress`, provider timeouts, and an optional `Store.touchSession`. Custom providers must throw `ProviderError('invalid_grant')` to have a session deleted.
+- Added a provider-neutral `activation_required` bridge response and optional `authorizeSession` hook for hosted operators.
+
+## 1.0.0 — 2026-12-24
+
 - Decoupled Data sources from Widgets into a three-layer `Connections → Data Streams → Widgets` architecture: manage multiple named accounts per service (with Google services visually grouped while keeping scoped per-service connections) and reusable polled streams from a promoted top-level **Data sources** hub, and compose multi-source Stat tiles, Multi-Series Trend Charts, Scorecards, Unified Feeds, CI Status Boards, and Milestone Progress widgets.
 - Added client-side time-series alignment (`hour`/`day`/`week` buckets, carry-forward, linear interpolation) and a CSP-safe expression engine (`a - b`, `pctDiff`, `rollingAvg`, `delta`, `index100`, etc.) that evaluates derived cross-source formulas retroactively over IndexedDB history.
 - Renamed `@panodash/providers` to DOM-free `@panodash/connectors` (zero React/UI dependencies), updated the MV3 service worker to poll Data Streams directly, upgraded widget sharing to v2 portable multi-source stream blueprints, and made removing a widget non-destructive to underlying streams and history.
@@ -40,22 +58,6 @@ Notable changes to Panodash are documented here. The product version and the `@p
 - Reorganized the repository as npm workspaces with separate extension, bridge, core, widget SDK, provider, and UI boundaries.
 - Added publishing, self-hosting, privacy, governance, store, and contributor documentation.
 - Added CI, GitHub release, and Chrome Web Store publishing workflows.
-
-### @panodash/bridge-core
-
-- Bridge protocol v2: `POST /v2/auth/:provider/start` and `POST /v2/auth/complete` bind a connection to a PKCE verifier, so the session handle is never placed in a URL. `GET /v1/providers` advertises `protocols` and `pairing`. v1 is unchanged and still served.
-- Bridge protocol v2: optional pairing. `POST /v2/pairings` lets a hosted operator link each new connection to an account on its own page, in a normal tab, before provider consent. `@panodash/bridge-core` exports `approvePairing`, `denyPairing`, and `readPairing` for that page, and a `pairing` option. The reference bridge does not use pairing.
-- `@panodash/bridge-core` (breaking for `Store` implementers): `Store` requires pairing methods and `pruneExpired`, which replaces `prunePending`; `PendingRecord.expiresAt` is required. Added `stateTtlMs`.
-- Bridge: a provider grant is revoked when the bridge cannot keep the connection it was created for, instead of being left live with no session.
-- `@panodash/bridge-core` (breaking for `Store` implementers): `Store` requires `acquireRefreshLease`, `commitRefresh`, and `releaseRefreshLease`. Bridge instances sharing one store now spend a rotating refresh token once; requests that lose the lease wait for the stored result and answer `503` after ten seconds.
-- `@panodash/bridge-core`: added `@panodash/bridge-core/testing` with framework-free conformance checks for `Store` implementations.
-- Bridge: disconnecting revokes the authorization at WHOOP or Withings after deleting the session. `revokeSession` exposes the same teardown, and provider adapters may implement `revoke` and return `providerUserId`.
-- `@panodash/bridge-core`: `authorizeSession` may refuse with any `4xx`/`5xx` status and body, and may return a `subject` that is stored with the session and passed back on token requests.
-- `@panodash/bridge-core`: added `createBridgeHandler` for mounting the bridge in an existing server, `GET /readyz` backed by `readinessCheck`, and an `onEvent` hook whose events carry no credentials or identifiers.
-- Bridge: a provider outage, timeout, or throttling no longer deletes sessions. The token endpoint answers `503` with `Retry-After` and only a provider's rejection of the refresh token itself disconnects a user.
-- Bridge: concurrent token requests for one session share a single provider refresh, so a burst of new tabs cannot spend a rotating refresh token twice.
-- `@panodash/bridge-core`: added `ProviderError`, `trustProxy`, `onError`, `clientAddress`, provider timeouts, and an optional `Store.touchSession`. Custom providers must throw `ProviderError('invalid_grant')` to have a session deleted.
-- Added a provider-neutral `activation_required` bridge response and optional `authorizeSession` hook for hosted operators.
 
 ## 0.7.1
 

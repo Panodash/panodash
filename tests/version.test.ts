@@ -166,13 +166,26 @@ describe('repository versions', () => {
 
   it('can cut the next product release in memory without moving bridge-core or dependencies', () => {
     const files = readRepo();
+    const currentProduct = JSON.parse(files['package.json']).version;
+    const currentCore = JSON.parse(files['packages/bridge-core/package.json']).version;
     const before = JSON.parse(files['package-lock.json']);
-    const released = applyRelease(files, 'product', 'minor', '2026-12-17');
+
+    // Right after cutting a release, `### Product` under `## Unreleased` is legitimately empty;
+    // seed a synthetic note in memory so the in-memory release simulation can run on release commits.
+    const withNote = {
+      ...files,
+      'CHANGELOG.md': files['CHANGELOG.md'].replace(
+        '### Product\n',
+        '### Product\n\n- Synthetic next-release test note.\n',
+      ),
+    };
+
+    const released = applyRelease(withNote, 'product', 'minor', '2026-12-24');
     const lock = JSON.parse(released.files['package-lock.json']);
 
-    expect(released.version).toBe('0.8.0');
-    expect(JSON.parse(released.files['packages/bridge-core/package.json']).version).toBe('0.7.1');
-    expect(lock.packages['packages/bridge-core'].version).toBe('0.7.1');
+    expect(released.version).toBe(bumpVersion(currentProduct, 'minor'));
+    expect(JSON.parse(released.files['packages/bridge-core/package.json']).version).toBe(currentCore);
+    expect(lock.packages['packages/bridge-core'].version).toBe(currentCore);
     expect(lock.packages['node_modules/typescript'].version).toBe(before.packages['node_modules/typescript'].version);
     expect(released.files['CHANGELOG.md'].match(/^## Unreleased$/gm)).toHaveLength(1);
     expect(collectProblems(released.files)).toEqual([]);
@@ -181,7 +194,7 @@ describe('repository versions', () => {
   it('accepts a tag only when it is v plus the product version', () => {
     const product = JSON.parse(readRepo()['package.json']).version;
     expect(tagMatchesProduct(`v${product}`, product)).toBe(true);
-    expect(tagMatchesProduct('v0.9.0', product)).toBe(false);
+    expect(tagMatchesProduct(`v${bumpVersion(product, 'patch')}`, product)).toBe(false);
     expect(tagMatchesProduct(`${product}`, product)).toBe(false);
   });
 });

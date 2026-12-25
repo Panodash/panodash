@@ -18,7 +18,6 @@ const PRODUCT_JSON = [
   'package.json',
   'apps/extension/package.json',
   'apps/extension/public/manifest.json',
-  'apps/bridge/package.json',
   'packages/core/package.json',
   'packages/ui/package.json',
   'packages/connectors/package.json',
@@ -27,7 +26,6 @@ const PRODUCT_JSON = [
 
 const PRODUCT_LOCK_DIRS = [
   '',
-  'apps/bridge',
   'apps/extension',
   'packages/core',
   'packages/ui',
@@ -36,7 +34,8 @@ const PRODUCT_LOCK_DIRS = [
 ];
 
 const CORE_JSON = 'packages/bridge-core/package.json';
-const CORE_LOCK_DIR = 'packages/bridge-core';
+const CORE_JSONS = [CORE_JSON, 'apps/bridge/package.json'];
+const CORE_LOCK_DIRS = ['packages/bridge-core', 'apps/bridge'];
 const VERSION_RE = /^\d+\.\d+\.\d+$/;
 const PRODUCT_SUBSECTION = '### Product';
 const CORE_SUBSECTION = '### @panodash/bridge-core';
@@ -147,7 +146,7 @@ export function collectProblems(files) {
   if (problems.length > 0) return problems;
 
   const versions = new Map();
-  for (const path of [...PRODUCT_JSON, CORE_JSON]) {
+  for (const path of [...PRODUCT_JSON, ...CORE_JSONS]) {
     const read = jsonVersion(files[path], path);
     if (read.error) problems.push(read.error);
     else versions.set(path, read.version);
@@ -176,6 +175,13 @@ export function collectProblems(files) {
   if (core && !VERSION_RE.test(core)) {
     problems.push(`@panodash/bridge-core version ${core} is not MAJOR.MINOR.PATCH`);
   }
+  for (const path of CORE_JSONS) {
+    if (path === CORE_JSON) continue;
+    const version = versions.get(path);
+    if (core && version && version !== core) {
+      problems.push(`${path} is ${version}; @panodash/bridge-core is ${core}`);
+    }
+  }
 
   if (lock) {
     if (product && lock.version !== product) {
@@ -189,9 +195,11 @@ export function collectProblems(files) {
         problems.push(`package-lock.json ${where} is ${version ?? 'missing'}; the product version is ${product}`);
       }
     }
-    const coreLock = lock.packages?.[CORE_LOCK_DIR]?.version;
-    if (core && coreLock !== core) {
-      problems.push(`package-lock.json ${CORE_LOCK_DIR} is ${coreLock ?? 'missing'}; @panodash/bridge-core is ${core}`);
+    for (const dir of CORE_LOCK_DIRS) {
+      const coreLock = lock.packages?.[dir]?.version;
+      if (core && coreLock !== core) {
+        problems.push(`package-lock.json ${dir} is ${coreLock ?? 'missing'}; @panodash/bridge-core is ${core}`);
+      }
     }
   }
 
@@ -254,6 +262,41 @@ export function releaseChangelog(markdown, line, nextVersion, date) {
     ...lines.slice(unreleased.end),
   ];
   return `${rebuilt.join('\n').replace(/\n{3,}/g, '\n\n')}\n`;
+}
+
+export function extractReleaseNotes(markdown, line, version) {
+  if (!VERSION_RE.test(version)) throw new Error(`Version ${version} is not MAJOR.MINOR.PATCH`);
+  const lines = changelogLines(markdown);
+  const escaped = version.replace(/\./g, '\\.');
+  const pattern =
+    line === 'product'
+      ? new RegExp(`^## ${escaped}(?:\\s|$)`)
+      : new RegExp(`^## @panodash/bridge-core ${escaped}(?:\\s|$)`);
+
+  let start = -1;
+  for (let i = 0; i < lines.length; i++) {
+    if (pattern.test(lines[i].trim())) {
+      start = i;
+      break;
+    }
+  }
+  if (start < 0) {
+    throw new Error(`No ${line} release notes found in CHANGELOG.md for ${version}`);
+  }
+
+  let end = lines.length;
+  for (let i = start + 1; i < lines.length; i++) {
+    if (lines[i].startsWith('## ')) {
+      end = i;
+      break;
+    }
+  }
+
+  const body = trimEdges(lines.slice(start + 1, end));
+  if (body.length === 0) {
+    throw new Error(`Release notes in CHANGELOG.md for ${line} ${version} are empty`);
+  }
+  return `${body.join('\n')}\n`;
 }
 
 export function setPackageVersion(jsonText, version) {
@@ -323,8 +366,10 @@ export function applyRelease(files, line, level, date) {
     for (const dir of PRODUCT_LOCK_DIRS) lock = setLockfilePackageVersion(lock, dir, version);
     next['package-lock.json'] = lock;
   } else {
-    next[CORE_JSON] = setPackageVersion(files[CORE_JSON], version);
-    next['package-lock.json'] = setLockfilePackageVersion(files['package-lock.json'], CORE_LOCK_DIR, version);
+    for (const path of CORE_JSONS) next[path] = setPackageVersion(files[path], version);
+    let lock = files['package-lock.json'];
+    for (const dir of CORE_LOCK_DIRS) lock = setLockfilePackageVersion(lock, dir, version);
+    next['package-lock.json'] = lock;
   }
 
   return { version, files: next };

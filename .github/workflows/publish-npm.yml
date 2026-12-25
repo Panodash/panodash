@@ -44,7 +44,9 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           version="${GITHUB_REF_NAME#bridge-core-v}"
+          node scripts/release-notes.mjs bridge-core "$GITHUB_REF_NAME" > release-notes.md
           gh release create "$GITHUB_REF_NAME" \
             --title "@panodash/bridge-core v${version}" \
-            --generate-notes \
-            --verify-tag
+            --notes-file release-notes.md \
+            --verify-tag \
+            --latest=false

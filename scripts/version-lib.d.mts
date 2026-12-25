@@ -9,6 +9,7 @@ export function tagMatchesProduct(tag: string, productVersion: string): boolean;
 export function tagMatchesBridgeCore(tag: string, coreVersion: string): boolean;
 export function collectProblems(files: Record<string, string>): string[];
 export function releaseChangelog(markdown: string, line: ReleaseLine, nextVersion: string, date: string): string;
+export function extractReleaseNotes(markdown: string, line: ReleaseLine, version: string): string;
 export function setPackageVersion(jsonText: string, version: string): string;
 export function setLockfilePackageVersion(lockText: string, dir: string, version: string): string;
 export function applyRelease(

@@ -8,6 +8,7 @@ Notable changes to Panodash are documented here. The product version and the `@p
 
 ### @panodash/bridge-core
 
+- Automated npm publishing via `.github/workflows/publish-npm.yml` using npm Trusted Publishing (OIDC) on `bridge-core-v*` tags, with `--bridge-core-tag` verification in `scripts/check-versions.mjs`.
 - Bridge protocol v2: `POST /v2/auth/:provider/start` and `POST /v2/auth/complete` bind a connection to a PKCE verifier, so the session handle is never placed in a URL. `GET /v1/providers` advertises `protocols` and `pairing`. v1 is unchanged and still served.
 - Bridge protocol v2: optional pairing. `POST /v2/pairings` lets a hosted operator link each new connection to an account on its own page, in a normal tab, before provider consent. `@panodash/bridge-core` exports `approvePairing`, `denyPairing`, and `readPairing` for that page, and a `pairing` option. The reference bridge does not use pairing.
 - `@panodash/bridge-core` (breaking for `Store` implementers): `Store` requires pairing methods and `pruneExpired`, which replaces `prunePending`; `PendingRecord.expiresAt` is required. Added `stateTtlMs`.

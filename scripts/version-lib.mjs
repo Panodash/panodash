@@ -66,6 +66,10 @@ export function tagMatchesProduct(tag, productVersion) {
   return tag === `v${productVersion}`;
 }
 
+export function tagMatchesBridgeCore(tag, coreVersion) {
+  return tag === `bridge-core-v${coreVersion}`;
+}
+
 function changelogLines(markdown) {
   const lines = markdown.replace(/\r\n/g, '\n').split('\n');
   if (lines.at(-1) === '') lines.pop();

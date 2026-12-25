@@ -8,6 +8,7 @@ import {
   bumpVersion,
   collectProblems,
   releaseChangelog,
+  tagMatchesBridgeCore,
   tagMatchesProduct,
 } from '../scripts/version-lib.mjs';
 
@@ -196,5 +197,13 @@ describe('repository versions', () => {
     expect(tagMatchesProduct(`v${product}`, product)).toBe(true);
     expect(tagMatchesProduct(`v${bumpVersion(product, 'patch')}`, product)).toBe(false);
     expect(tagMatchesProduct(`${product}`, product)).toBe(false);
+  });
+
+  it('accepts a bridge-core tag only when it is bridge-core-v plus the package version', () => {
+    const core = JSON.parse(readRepo()['packages/bridge-core/package.json']).version;
+    expect(tagMatchesBridgeCore(`bridge-core-v${core}`, core)).toBe(true);
+    expect(tagMatchesBridgeCore(`bridge-core-v${bumpVersion(core, 'patch')}`, core)).toBe(false);
+    expect(tagMatchesBridgeCore(`v${core}`, core)).toBe(false);
+    expect(tagMatchesBridgeCore(`${core}`, core)).toBe(false);
   });
 });

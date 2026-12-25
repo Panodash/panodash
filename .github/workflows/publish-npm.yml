@@ -1,0 +1,50 @@
+name: Publish npm (@panodash/bridge-core)
+
+on:
+  push:
+    tags:
+      - "bridge-core-v*"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    environment: npm
+    permissions:
+      contents: write
+      id-token: write
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+          # Keep release installs uncached and omit registry-url so npm uses
+          # OIDC Trusted Publishing cleanly without a placeholder _authToken.
+          package-manager-cache: false
+      - name: Verify versions and tag
+        run: |
+          if [[ "$GITHUB_REF" == refs/tags/bridge-core-v* ]]; then
+            node scripts/check-versions.mjs --bridge-core-tag "$GITHUB_REF_NAME"
+          else
+            npm run check:versions
+          fi
+      - run: npm ci
+      - run: npm run typecheck
+      - run: npm test
+      - name: Publish @panodash/bridge-core to npm via OIDC
+        # Node 24 ships npm >= 11.5.1, which authenticates via GitHub OIDC and
+        # automatically generates and attaches SLSA provenance attestations.
+        run: npm publish --workspace @panodash/bridge-core
+      - name: Create GitHub release
+        if: startsWith(github.ref, 'refs/tags/bridge-core-v')
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          version="${GITHUB_REF_NAME#bridge-core-v}"
+          gh release create "$GITHUB_REF_NAME" \
+            --title "@panodash/bridge-core v${version}" \
+            --generate-notes \
+            --verify-tag

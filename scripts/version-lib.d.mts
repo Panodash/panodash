@@ -6,6 +6,7 @@ export const TRACKED_FILES: readonly string[];
 export function bumpVersion(current: string, level: ReleaseLevel): string;
 export function releaseDate(now?: Date): string;
 export function tagMatchesProduct(tag: string, productVersion: string): boolean;
+export function tagMatchesBridgeCore(tag: string, coreVersion: string): boolean;
 export function collectProblems(files: Record<string, string>): string[];
 export function releaseChangelog(markdown: string, line: ReleaseLine, nextVersion: string, date: string): string;
 export function setPackageVersion(jsonText: string, version: string): string;

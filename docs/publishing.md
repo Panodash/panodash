@@ -34,9 +34,31 @@ Create and push an annotated tag matching the product version, for example `v0.7
 
 ## `@panodash/bridge-core`
 
-1. Run `node scripts/bump-version.mjs bridge-core patch` or `minor`. The `### @panodash/bridge-core` subsection must contain the notes for this release.
-2. Run `npm ci`, `npm run typecheck`, and `npm test`.
-3. From `packages/bridge-core`, publish with `npm publish`. The package's `prepack` script builds it.
+`@panodash/bridge-core` is published automatically by `.github/workflows/publish-npm.yml` using **npm Trusted Publishing (OIDC)** — no `NPM_TOKEN` secret is stored in GitHub, and npm automatically attaches SLSA provenance attestations on publish.
+
+### One-time npm Trusted Publishing setup
+
+1. If `@panodash/bridge-core` has never been published to npm yet, publish the first version once manually from `packages/bridge-core` (`npm publish`) — npm requires a package to exist before a Trusted Publisher can be attached.
+2. On npmjs.com, open `@panodash/bridge-core` → **Settings → Trusted Publisher → GitHub Actions** and enter:
+   - **Organization or user:** `Panodash` *(case-sensitive)*
+   - **Repository:** `panodash`
+   - **Workflow filename:** `publish-npm.yml`
+   - **Environment name:** `npm`
+   - **Allowed actions:** `npm publish`
+3. Under **Settings → Publishing access**, select **Require two-factor authentication and disallow tokens** so publishes can only come from the trusted workflow or a 2FA-verified maintainer.
+4. *(Recommended)* Create a GitHub Environment named `npm` with deployment protection rules (such as required reviewers) so the OIDC token is minted only after approval.
+
+### Cut and publish a `@panodash/bridge-core` release
+
+1. Run `node scripts/bump-version.mjs bridge-core patch`, `minor`, or `major`. The `### @panodash/bridge-core` subsection under `## Unreleased` must contain the notes for this release.
+2. Run `npm ci`, `npm run check:versions`, `npm run typecheck`, and `npm test`, then merge the version-bump PR into `main`.
+3. Create and push an annotated tag matching the package version (`bridge-core-vX.Y.Z`):
+   ```bash
+   git checkout main && git pull
+   git tag -a bridge-core-vX.Y.Z -m "@panodash/bridge-core vX.Y.Z"
+   git push origin bridge-core-vX.Y.Z
+   ```
+   `.github/workflows/publish-npm.yml` verifies `bridge-core-vX.Y.Z` matches `packages/bridge-core/package.json`, runs `npm ci`, `typecheck`, and `test`, publishes `@panodash/bridge-core` (its `prepack` script builds `dist/`), and creates a GitHub Release for the tag. You can also dispatch the workflow manually from GitHub Actions.
 
 ## Chrome Web Store
 

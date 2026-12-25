@@ -6,6 +6,7 @@ Notable changes to Panodash are documented here. The product version and the `@p
 
 ### Product
 
+- Automated dev Chrome Web Store publishing on `v*` tags (and manual dispatch with `dry_run` / `publish` toggles) via Chrome Web Store API v2 (`scripts/cws-publish.mjs`) and Google Cloud Workload Identity Federation (OIDC) in `.github/workflows/publish-chrome.yml` (`chrome-web-store-dev` environment, supporting optional `VITE_PANODASH_DEFAULT_BRIDGE_URL`).
 - Release workflow now publishes curated `CHANGELOG.md` release notes via `scripts/release-notes.mjs` and keeps `vX.Y.Z` tags pinned as the repository's Latest GitHub release.
 
 ### @panodash/bridge-core

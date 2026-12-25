@@ -1,3 +1,4 @@
+import { fetchWithTimeout } from '@panodash/core/http';
 import type { ConnectorDefinition, FeedRecord, StreamFetchResult } from '@panodash/widget-sdk';
 
 interface LinearIssue {
@@ -55,12 +56,12 @@ export const linearConnector: ConnectorDefinition = {
       defaultConfig: { maxItems: 10 },
       defaultName: (_config, conn) => (conn ? `${conn.name}: Assigned issues` : 'Linear issues'),
       defaultPollMinutes: 15,
-      fetch: async ({ stream, getSecret }): Promise<StreamFetchResult> => {
+      fetch: async ({ stream, getSecret, fetch: fetchFn = fetchWithTimeout }): Promise<StreamFetchResult> => {
         const apiKey = await getSecret();
         if (!apiKey) {
           return { fetchedAt: Date.now(), error: 'Add your Linear API key in Data sources', errorCode: 'auth' };
         }
-        const res = await fetch('https://api.linear.app/graphql', {
+        const res = await fetchFn('https://api.linear.app/graphql', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json', Authorization: apiKey },
           body: JSON.stringify({ query: QUERY }),

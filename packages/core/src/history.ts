@@ -97,16 +97,33 @@ export async function addSamples(
   await txDone(tx);
 }
 
-/** Record a sample unless one for this series is more recent than the gap. */
+/**
+ * Record a sample unless one for this series is more recent than the gap.
+ * Runs the check and insert inside a single `readwrite` transaction so
+ * concurrent tabs or the background worker cannot insert duplicate samples.
+ */
 export async function recordSample(
   seriesKey: string,
   value: number,
   t = Date.now(),
 ): Promise<boolean> {
-  const last = await getLastSample(seriesKey);
-  if (last && t - last.t < MIN_SAMPLE_GAP_MS) return false;
-  await addSample(seriesKey, value, t);
-  return true;
+  const db = await openDb();
+  const tx = db.transaction(STORE, 'readwrite');
+  const done = txDone(tx);
+  const store = tx.objectStore(STORE);
+  const index = store.index('bySeriesTime');
+  const range = IDBKeyRange.bound([seriesKey, -Infinity], [seriesKey, Infinity]);
+  let recorded = false;
+  const req = index.openCursor(range, 'prev');
+  req.onsuccess = () => {
+    const last = req.result ? (req.result.value as Sample) : undefined;
+    if (!last || t - last.t >= MIN_SAMPLE_GAP_MS) {
+      store.add({ seriesKey, t, value } satisfies Sample);
+      recorded = true;
+    }
+  };
+  await done;
+  return recorded;
 }
 
 export async function getLastSample(seriesKey: string): Promise<Sample | undefined> {
@@ -140,25 +157,36 @@ export async function countSamples(seriesKey: string): Promise<number> {
 export async function deleteSeriesSamples(seriesKey: string): Promise<void> {
   const db = await openDb();
   const tx = db.transaction(STORE, 'readwrite');
+  const done = txDone(tx);
   const index = tx.objectStore(STORE).index('bySeriesTime');
   const range = IDBKeyRange.bound([seriesKey, -Infinity], [seriesKey, Infinity]);
   await drainCursor(index.openCursor(range), (c) => c.delete());
-  await txDone(tx);
+  await done;
 }
 
-/** Delete primary AND all `<streamId>:*` sub-metric samples for a DataStream. */
+/**
+ * Delete primary AND all `<streamId>:*` sub-metric samples for a DataStream
+ * using the `bySeriesTime` index rather than scanning the entire object store.
+ */
 export async function deleteStreamSamples(streamId: string): Promise<void> {
+  if (!streamId) return;
   const db = await openDb();
   const tx = db.transaction(STORE, 'readwrite');
-  const store = tx.objectStore(STORE);
-  const subPrefix = `${streamId}:`;
-  await drainCursor(store.openCursor(), (c) => {
-    const sample = c.value as Sample;
-    if (sample.seriesKey === streamId || sample.seriesKey.startsWith(subPrefix)) {
-      c.delete();
-    }
-  });
-  await txDone(tx);
+  const done = txDone(tx);
+  const index = tx.objectStore(STORE).index('bySeriesTime');
+  const primaryRange = IDBKeyRange.bound([streamId, -Infinity], [streamId, Infinity]);
+  // UTF-16 code unit after ':' (0x3A) is ';' (0x3B), bounding every `<streamId>:*` key.
+  const subRange = IDBKeyRange.bound(
+    [`${streamId}:`, -Infinity],
+    [`${streamId};`, -Infinity],
+    false,
+    true,
+  );
+  await Promise.all([
+    drainCursor(index.openCursor(primaryRange), (c) => c.delete()),
+    drainCursor(index.openCursor(subRange), (c) => c.delete()),
+  ]);
+  await done;
 }
 
 /** Drop samples older than the retention window. */
@@ -166,9 +194,10 @@ export async function pruneSamples(retentionDays = DEFAULT_RETENTION_DAYS): Prom
   const cutoff = Date.now() - retentionDays * 24 * 60 * 60 * 1000;
   const db = await openDb();
   const tx = db.transaction(STORE, 'readwrite');
+  const done = txDone(tx);
   const index = tx.objectStore(STORE).index('byTime');
   await drainCursor(index.openCursor(IDBKeyRange.upperBound(cutoff)), (c) => c.delete());
-  await txDone(tx);
+  await done;
 }
 
 export async function exportAllSamples(): Promise<Sample[]> {

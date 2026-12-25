@@ -1,3 +1,4 @@
+import { fetchWithTimeout } from './http';
 import { getSettings, storageGet, storageKeys, storageRemove, storageSet } from './storage';
 import { sessionGet, sessionRemove, sessionSet } from './sessionStorage';
 import { launchAuthFlow, pkcePair } from './oauth';
@@ -180,7 +181,7 @@ async function bridgeFetch(
   path: string,
   init: RequestInit,
 ): Promise<{ status: number; body: Record<string, unknown> }> {
-  const res = await fetch(`${url}${path}`, {
+  const res = await fetchWithTimeout(`${url}${path}`, {
     ...init,
     headers: { 'Content-Type': 'application/json', ...init.headers },
   });

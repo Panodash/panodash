@@ -1,4 +1,5 @@
 import type { ConnectorDefinition, StreamFetchResult } from '@panodash/widget-sdk';
+import { fetchWithTimeout } from '@panodash/core/http';
 import { parseFeed } from '@panodash/core/rss';
 import { timeAgo } from '@panodash/core/format';
 
@@ -48,10 +49,10 @@ export const rssConnector: ConnectorDefinition = {
           return [];
         }
       },
-      fetch: async ({ stream }): Promise<StreamFetchResult> => {
+      fetch: async ({ stream, fetch: fetchFn = fetchWithTimeout }): Promise<StreamFetchResult> => {
         const url = String(stream.config.url ?? '').trim();
         if (!url) return { fetchedAt: Date.now(), error: 'Enter an RSS or Atom feed URL', errorCode: 'parse' };
-        const res = await fetch(url, {
+        const res = await fetchFn(url, {
           headers: { Accept: 'application/rss+xml, application/atom+xml, application/xml, text/xml, */*' },
         });
         if (!res.ok) return { fetchedAt: Date.now(), error: `HTTP ${res.status}`, errorCode: 'http' };

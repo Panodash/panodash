@@ -7,6 +7,7 @@ Notable changes to Panodash are documented here. The product version and the `@p
 ### Product
 
 - Release workflow now publishes curated `CHANGELOG.md` release notes via `scripts/release-notes.mjs` and keeps `vX.Y.Z` tags pinned as the repository's Latest GitHub release.
+- Hardened stream polling and local history: added default fetch/refresh timeouts across connectors, OAuth, and bridge requests; added in-process deduplication and cross-tab Web Locks to `streamFetcher`; made IndexedDB `recordSample` atomic and switched `deleteStreamSamples` to indexed range cursors; added an OAuth provider/scope contract test and SHA-pinned GitHub Actions workflows.
 
 ### @panodash/bridge-core
 

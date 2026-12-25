@@ -124,6 +124,10 @@ export interface ConnectionContext {
   connection?: ConnectionInstance;
   /** Reads the saved secret (`secret:<connectionId>`) if present. */
   getSecret: () => Promise<string | undefined>;
+  /** Optional abort signal bound to the current refresh/test budget. */
+  signal?: AbortSignal;
+  /** Optional timeout-bounded fetch provided by the runtime. */
+  fetch?: typeof fetch;
 }
 
 // ============================================================================

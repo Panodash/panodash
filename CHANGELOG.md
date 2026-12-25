@@ -6,7 +6,11 @@ Notable changes to Panodash are documented here. The product version and the `@p
 
 ### Product
 
+- Release workflow now publishes curated `CHANGELOG.md` release notes via `scripts/release-notes.mjs` and keeps `vX.Y.Z` tags pinned as the repository's Latest GitHub release.
+
 ### @panodash/bridge-core
+
+- Aligned `apps/bridge` (and future bridge container image tags) with the `@panodash/bridge-core` `bridge-core-vX.Y.Z` release line; `publish-npm.yml` now publishes curated `CHANGELOG.md` notes with `--latest=false` so GitHub's Latest badge stays on the Panodash product release.
 
 ## @panodash/bridge-core 0.8.0 — 2026-12-24
 

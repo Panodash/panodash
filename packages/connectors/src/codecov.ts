@@ -1,3 +1,4 @@
+import { fetchWithTimeout } from '@panodash/core/http';
 import type { ConnectorDefinition, StreamFetchResult } from '@panodash/widget-sdk';
 import { parseGitHubRepo } from './github';
 
@@ -123,7 +124,7 @@ export const codecovConnector: ConnectorDefinition = {
         return repo ? `${repo.repo} coverage` : 'Codecov coverage';
       },
       defaultPollMinutes: 60,
-      fetch: async ({ stream, getSecret }): Promise<StreamFetchResult> => {
+      fetch: async ({ stream, getSecret, fetch: fetchFn = fetchWithTimeout }): Promise<StreamFetchResult> => {
         const rawRepo = String(stream.config.repository ?? '').trim();
         const parsed = parseGitHubRepo(rawRepo);
         const parts = parsed ? [parsed.owner, parsed.repo] : rawRepo.split('/').filter(Boolean);
@@ -145,7 +146,7 @@ export const codecovConnector: ConnectorDefinition = {
         const token = await getSecret();
         const path = `/api/v2/${service}/${encodeURIComponent(owner)}/repos/${encodeURIComponent(repo)}/totals/?${params}`;
         const send = (secret?: string) =>
-          fetch(`${CODECOV_API_ROOT}${path}`, {
+          fetchFn(`${CODECOV_API_ROOT}${path}`, {
             headers: { Accept: 'application/json', ...(secret ? { Authorization: `Bearer ${secret}` } : {}) },
           });
         let res = await send(token);

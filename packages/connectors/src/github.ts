@@ -1,4 +1,5 @@
 import { formatValue } from '@panodash/core/format';
+import { fetchWithTimeout } from '@panodash/core/http';
 import type {
   ConnectorDefinition,
   FeedRecord,
@@ -45,14 +46,15 @@ export class GitHubApiError extends Error {
 
 export async function githubApi<T>(
   path: string,
-  options: { token?: string; requiresAuth?: boolean } = {},
+  options: { token?: string; requiresAuth?: boolean; signal?: AbortSignal } = {},
 ): Promise<T> {
   const token = options.token?.trim() || undefined;
   if (options.requiresAuth && !token) {
     throw new GitHubApiError('Add a GitHub token to this connection in Data sources', 'auth');
   }
   const request = (secret?: string) =>
-    fetch(`${API_ROOT}${path}`, {
+    fetchWithTimeout(`${API_ROOT}${path}`, {
+      signal: options.signal,
       headers: {
         Accept: 'application/vnd.github+json',
         'X-GitHub-Api-Version': API_VERSION,

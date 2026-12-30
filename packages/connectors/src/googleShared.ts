@@ -4,6 +4,7 @@ import type {
   ConnectorGroup,
   StreamFetchResult,
 } from '@panodash/widget-sdk';
+import { fetchWithTimeout } from '@panodash/core/http';
 import {
   clearTokens,
   expiryFrom,
@@ -210,7 +211,7 @@ export async function googleFetchJson<T>(
   }
 
   const send = (accessToken: string) =>
-    fetch(url, {
+    fetchWithTimeout(url, {
       ...init,
       headers: {
         ...(init.body ? { 'Content-Type': 'application/json' } : {}),

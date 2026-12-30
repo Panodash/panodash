@@ -1,3 +1,4 @@
+import { fetchWithTimeout } from '@panodash/core/http';
 import type {
   ConnectorDefinition,
   FeedRecord,
@@ -98,7 +99,7 @@ export class GitLabApiError extends Error {
 
 export async function gitlabApi<T>(
   path: string,
-  options: { origin?: string; token?: string; requiresAuth?: boolean } = {},
+  options: { origin?: string; token?: string; requiresAuth?: boolean; signal?: AbortSignal } = {},
 ): Promise<T> {
   const origin = parseGitLabOrigin(options.origin) ?? DEFAULT_GITLAB_ORIGIN;
   const token = options.token?.trim() || undefined;
@@ -106,7 +107,8 @@ export async function gitlabApi<T>(
     throw new GitLabApiError('Add a GitLab token to this connection in Data sources', 'auth');
   }
   const request = (secret?: string) =>
-    fetch(`${origin}/api/v4${path}`, {
+    fetchWithTimeout(`${origin}/api/v4${path}`, {
+      signal: options.signal,
       headers: { Accept: 'application/json', ...(secret ? { 'PRIVATE-TOKEN': secret } : {}) },
     });
   let response = await request(token);

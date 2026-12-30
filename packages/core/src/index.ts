@@ -8,6 +8,7 @@ export * from './dates';
 export * from './expressions';
 export * from './format';
 export * from './history';
+export * from './http';
 export * from './jsonpath';
 export * from './oauth';
 export * from './query';

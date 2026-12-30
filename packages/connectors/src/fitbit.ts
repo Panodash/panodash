@@ -16,6 +16,7 @@ import {
   setTokens,
 } from '@panodash/core/oauth';
 import { addDays, ymdLocal } from '@panodash/core/dates';
+import { fetchWithTimeout } from '@panodash/core/http';
 import { extractPath, toNumber } from '@panodash/core/jsonpath';
 
 export type FitbitMetric = 'steps' | 'hrv' | 'restingHeartRate';
@@ -103,7 +104,7 @@ function makeFitbitStream(metric: FitbitMetric): StreamDefinition {
     defaultConfig: {},
     defaultName: (_config, conn) => (conn ? `${conn.name}: ${spec.label}` : `Fitbit ${spec.label}`),
     defaultPollMinutes: 30,
-    fetch: async ({ connection }): Promise<StreamFetchResult> => {
+    fetch: async ({ connection, fetch: fetchFn = fetchWithTimeout }): Promise<StreamFetchResult> => {
       if (!connection) {
         return { fetchedAt: Date.now(), error: 'Connect Fitbit in Data sources', errorCode: 'auth' };
       }
@@ -125,7 +126,7 @@ function makeFitbitStream(metric: FitbitMetric): StreamDefinition {
         url = `https://api.fitbit.com/1/user/-/hrv/date/${start}/${ymdLocal()}.json`;
       }
 
-      const res = await fetch(url, { headers: { Authorization: `Bearer ${token}` } });
+      const res = await fetchFn(url, { headers: { Authorization: `Bearer ${token}` } });
       if (res.status === 401) {
         await clearTokens(connection.id);
         return { fetchedAt: Date.now(), error: `${connection.name} needs reconnection`, errorCode: 'auth' };

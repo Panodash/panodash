@@ -1,3 +1,4 @@
+import { fetchWithTimeout } from './http';
 import { storageGet, storageKeys, storageRemove, storageSet } from './storage';
 
 /**
@@ -103,7 +104,7 @@ export async function formPost(
   params: Record<string, string>,
   headers: Record<string, string> = {},
 ): Promise<Record<string, unknown>> {
-  const res = await fetch(url, {
+  const res = await fetchWithTimeout(url, {
     method: 'POST',
     headers: { 'Content-Type': 'application/x-www-form-urlencoded', ...headers },
     body: new URLSearchParams(params).toString(),

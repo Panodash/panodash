@@ -20,13 +20,14 @@ import {
   bridgeActivationSnapshot,
   invalidateBridgeAccess,
 } from '@panodash/core/bridge';
+import { fetchWithTimeout } from '@panodash/core/http';
 
 export type WhoopMetric = 'recovery' | 'hrv' | 'restingHeartRate' | 'strain' | 'sleepPerformance';
 
 const AUTH_URL = 'https://api.prod.whoop.com/oauth/oauth2/auth';
 const TOKEN_URL = 'https://api.prod.whoop.com/oauth/oauth2/token';
 const API_BASE = 'https://api.prod.whoop.com/developer/v2';
-const SCOPES = 'offline read:recovery read:cycles read:sleep';
+export const WHOOP_SCOPES = 'offline read:recovery read:cycles read:sleep';
 
 export const WHOOP_METRICS: Record<
   WhoopMetric,
@@ -82,7 +83,7 @@ export async function connectWhoopOwnApp(
       response_type: 'code',
       client_id: clientId,
       redirect_uri: redirect,
-      scope: SCOPES,
+      scope: WHOOP_SCOPES,
       state,
     });
   const callback = await launchAuthFlow(authUrl);
@@ -145,7 +146,7 @@ function makeWhoopStream(metric: WhoopMetric): StreamDefinition {
     defaultConfig: {},
     defaultName: (_config, conn) => (conn ? `${conn.name}: ${spec.label}` : `WHOOP ${spec.label}`),
     defaultPollMinutes: 30,
-    fetch: async ({ connection }): Promise<StreamFetchResult> => {
+    fetch: async ({ connection, fetch: fetchFn = fetchWithTimeout }): Promise<StreamFetchResult> => {
       if (!connection) {
         return { fetchedAt: Date.now(), error: 'Connect WHOOP in Data sources', errorCode: 'auth' };
       }
@@ -162,7 +163,7 @@ function makeWhoopStream(metric: WhoopMetric): StreamDefinition {
         return { fetchedAt: Date.now(), error: `${connection.name} is not connected`, errorCode: 'auth' };
       }
 
-      let res = await fetch(`${API_BASE}/${spec.endpoint}?limit=10`, {
+      let res = await fetchFn(`${API_BASE}/${spec.endpoint}?limit=10`, {
         headers: { Authorization: `Bearer ${token}` },
       });
       if (res.status === 401 && bridged) {
@@ -175,7 +176,7 @@ function makeWhoopStream(metric: WhoopMetric): StreamDefinition {
           throw err;
         }
         if (token) {
-          res = await fetch(`${API_BASE}/${spec.endpoint}?limit=10`, {
+          res = await fetchFn(`${API_BASE}/${spec.endpoint}?limit=10`, {
             headers: { Authorization: `Bearer ${token}` },
           });
         }

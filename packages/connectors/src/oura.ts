@@ -1,5 +1,6 @@
 import type { ConnectorDefinition, Direction, StreamDefinition, StreamFetchResult } from '@panodash/widget-sdk';
 import { addDays, ymdLocal } from '@panodash/core/dates';
+import { fetchWithTimeout } from '@panodash/core/http';
 
 export type OuraMetric = 'hrv' | 'steps' | 'readiness' | 'sleepScore';
 
@@ -38,7 +39,7 @@ function makeOuraStream(metricKey: OuraMetric): StreamDefinition {
     defaultConfig: {},
     defaultName: (_config, conn) => (conn ? `${conn.name}: ${spec.label}` : `Oura ${spec.label}`),
     defaultPollMinutes: 60,
-    fetch: async ({ getSecret }): Promise<StreamFetchResult> => {
+    fetch: async ({ getSecret, fetch: fetchFn = fetchWithTimeout }): Promise<StreamFetchResult> => {
       const token = await getSecret();
       if (!token) {
         return { fetchedAt: Date.now(), error: 'Add an Oura token in Data sources', errorCode: 'auth' };
@@ -47,7 +48,7 @@ function makeOuraStream(metricKey: OuraMetric): StreamDefinition {
         start_date: ymdLocal(addDays(new Date(), -7)),
         end_date: ymdLocal(),
       });
-      const res = await fetch(`https://api.ouraring.com/v2/usercollection/${spec.path}?${params}`, {
+      const res = await fetchFn(`https://api.ouraring.com/v2/usercollection/${spec.path}?${params}`, {
         headers: { Authorization: `Bearer ${token}` },
       });
       if (res.status === 401 || res.status === 403) {

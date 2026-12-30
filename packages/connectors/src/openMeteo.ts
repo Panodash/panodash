@@ -1,4 +1,5 @@
 import type { ConnectorDefinition, StreamFetchResult } from '@panodash/widget-sdk';
+import { fetchWithTimeout } from '@panodash/core/http';
 import { storageGet, storageSet } from '@panodash/core/storage';
 
 export interface WeatherMeta {
@@ -35,12 +36,12 @@ interface Place {
   label: string;
 }
 
-async function geocode(name: string): Promise<Place> {
+async function geocode(name: string, fetchFn: typeof fetch = fetchWithTimeout): Promise<Place> {
   const key = `geocode:${name.trim().toLowerCase()}`;
   const cached = await storageGet<Place>(key);
   if (cached) return cached;
   const params = new URLSearchParams({ name: name.trim(), count: '1', language: 'en', format: 'json' });
-  const res = await fetch(`https://geocoding-api.open-meteo.com/v1/search?${params}`);
+  const res = await fetchFn(`https://geocoding-api.open-meteo.com/v1/search?${params}`);
   if (!res.ok) throw new Error(`Geocoding failed (HTTP ${res.status})`);
   const json = (await res.json()) as {
     results?: { latitude: number; longitude: number; name: string; admin1?: string; country?: string }[];
@@ -97,11 +98,11 @@ export const openMeteoConnector: ConnectorDefinition = {
       },
       defaultPollMinutes: 30,
       permissionOrigins: () => [],
-      fetch: async ({ stream }): Promise<StreamFetchResult> => {
+      fetch: async ({ stream, fetch: fetchFn = fetchWithTimeout }): Promise<StreamFetchResult> => {
         const location = String(stream.config.location ?? '').trim();
         if (!location) return { fetchedAt: Date.now() };
 
-        const place = await geocode(location);
+        const place = await geocode(location, fetchFn);
         const fahrenheit = stream.config.unit === 'fahrenheit';
         const params = new URLSearchParams({
           latitude: String(place.lat),
@@ -115,7 +116,7 @@ export const openMeteoConnector: ConnectorDefinition = {
           params.set('temperature_unit', 'fahrenheit');
           params.set('wind_speed_unit', 'mph');
         }
-        const res = await fetch(`https://api.open-meteo.com/v1/forecast?${params}`);
+        const res = await fetchFn(`https://api.open-meteo.com/v1/forecast?${params}`);
         if (!res.ok) return { fetchedAt: Date.now(), error: `Open-Meteo HTTP ${res.status}`, errorCode: 'http' };
         const json = (await res.json()) as {
           current: { temperature_2m: number; relative_humidity_2m: number; weather_code: number; wind_speed_10m: number };

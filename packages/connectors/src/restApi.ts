@@ -1,4 +1,5 @@
 import type { ConnectorDefinition, Direction, StreamFetchResult } from '@panodash/widget-sdk';
+import { fetchWithTimeout } from '@panodash/core/http';
 import { extractPath, toNumber } from '@panodash/core/jsonpath';
 
 export function parseHeaderLines(text: string): Record<string, string> {
@@ -151,7 +152,7 @@ export const restApiConnector: ConnectorDefinition = {
         if (!resolved) return [];
         return [`${new URL(resolved).origin}/*`];
       },
-      fetch: async ({ stream, connection, getSecret }): Promise<StreamFetchResult> => {
+      fetch: async ({ stream, connection, getSecret, fetch: fetchFn = fetchWithTimeout }): Promise<StreamFetchResult> => {
         const url = resolveEndpointUrl(connection?.config.baseUrl, stream.config.url);
         if (!url) {
           return { fetchedAt: Date.now(), error: 'Enter a valid HTTP(S) request URL', errorCode: 'parse' };
@@ -159,7 +160,7 @@ export const restApiConnector: ConnectorDefinition = {
         const secretHeaders = (await getSecret()) ?? '';
         const method = stream.config.method === 'POST' ? 'POST' : 'GET';
         const body = method === 'POST' && stream.config.body ? String(stream.config.body) : undefined;
-        const res = await fetch(url, {
+        const res = await fetchFn(url, {
           method,
           headers: parseHeaderLines(secretHeaders),
           body,

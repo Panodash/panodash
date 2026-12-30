@@ -48,6 +48,8 @@ function unwrap(json: Record<string, unknown>): Record<string, unknown> {
   return env.body ?? {};
 }
 
+export const WITHINGS_SCOPES = 'user.activity,user.metrics';
+
 export async function connectWithingsOwnApp(
   connection: ConnectionInstance,
   creds: { clientId: string; clientSecret: string },
@@ -65,7 +67,7 @@ export async function connectWithingsOwnApp(
     new URLSearchParams({
       response_type: 'code',
       client_id: clientId,
-      scope: 'user.activity,user.metrics',
+      scope: WITHINGS_SCOPES,
       redirect_uri: redirect,
       state,
     });

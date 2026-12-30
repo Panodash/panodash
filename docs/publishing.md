@@ -60,13 +60,62 @@ Create and push an annotated tag matching the product version, for example `v1.0
    ```
    `.github/workflows/publish-npm.yml` verifies `bridge-core-vX.Y.Z` matches `packages/bridge-core/package.json` and `apps/bridge/package.json`, runs `npm ci`, `typecheck`, and `test`, publishes `@panodash/bridge-core` (its `prepack` script builds `dist/`), and creates a GitHub Release (`--latest=false`) using the matching `CHANGELOG.md` notes extracted by `scripts/release-notes.mjs`. You can also dispatch the workflow manually from GitHub Actions.
 
-## Chrome Web Store
+## Chrome Web Store (Dev)
 
-The `Publish Chrome` workflow is manually dispatched. Configure these protected repository secrets:
+`.github/workflows/publish-chrome.yml` automatically uploads and submits the extension to the **dev** Chrome Web Store listing on every `v*` product release tag (and on manual `workflow_dispatch`, with optional `dry_run` and `publish` toggles). Production Chrome Web Store publishing is not enabled yet; once a production listing exists, a matching `chrome-web-store-prod` job can follow the exact same pattern.
 
-- `CHROME_EXTENSION_ID`
-- `CHROME_CLIENT_ID`
-- `CHROME_CLIENT_SECRET`
-- `CHROME_REFRESH_TOKEN`
+The workflow uses **Chrome Web Store API v2** (`scripts/cws-publish.mjs`) and **Google Cloud Workload Identity Federation (OIDC)** — no OAuth refresh token or service account JSON key is stored in GitHub. A short-lived 30-minute access token scoped to `https://www.googleapis.com/auth/chromewebstore` is minted only after `npm ci`, `typecheck`, `test`, `build`, and ZIP packaging succeed.
 
-The workflow rebuilds from the selected commit, uploads the zip, and publishes it. Use a protected GitHub environment named `chrome-web-store` if publication requires approval. Never upload a locally modified build that did not pass the same checks.
+### One-time dev listing & Google Cloud OIDC setup
+
+1. **Create the dev item once in Chrome Web Store Developer Dashboard:**
+   - Chrome Web Store API v2 cannot create new items. Upload an initial ZIP manually in the Developer Dashboard, set its visibility (e.g. **Private / Trusted Testers** or **Unlisted**), fill out the Store listing and Privacy tabs, and publish it once so its visibility is locked in (API v2 `:publish` always reuses the listing's saved visibility).
+   - Copy your **Publisher ID** UUID from **Publisher → Settings** (`CWS_PUBLISHER_ID`) and the 32-character **Extension ID** from the item's URL or Package tab (`CWS_EXTENSION_ID`).
+2. **Create a zero-role GCP service account & GitHub Workload Identity Provider:**
+   ```bash
+   PROJECT_ID="panodash-cws-publish"
+   PROJECT_NUMBER="$(gcloud projects describe "$PROJECT_ID" --format='value(projectNumber)')"
+
+   gcloud services enable \
+     chromewebstore.googleapis.com \
+     iam.googleapis.com \
+     iamcredentials.googleapis.com \
+     sts.googleapis.com \
+     --project "$PROJECT_ID"
+
+   gcloud iam service-accounts create cws-publisher \
+     --display-name "Panodash Chrome Web Store publisher" \
+     --project "$PROJECT_ID"
+
+   gcloud iam workload-identity-pools create github-actions \
+     --location global \
+     --display-name "GitHub Actions" \
+     --project "$PROJECT_ID"
+
+   gcloud iam workload-identity-pools providers create-oidc github \
+     --location global \
+     --workload-identity-pool github-actions \
+     --issuer-uri "https://token.actions.githubusercontent.com" \
+     --attribute-mapping "google.subject=assertion.sub,attribute.repository=assertion.repository,attribute.environment=assertion.environment" \
+     --attribute-condition "assertion.repository == 'Panodash/panodash' && assertion.environment == 'chrome-web-store-dev'" \
+     --project "$PROJECT_ID"
+
+   gcloud iam service-accounts add-iam-policy-binding \
+     "cws-publisher@${PROJECT_ID}.iam.gserviceaccount.com" \
+     --role roles/iam.workloadIdentityUser \
+     --member "principalSet://iam.googleapis.com/projects/${PROJECT_NUMBER}/locations/global/workloadIdentityPools/github-actions/attribute.repository/Panodash/panodash" \
+     --project "$PROJECT_ID"
+   ```
+   The full `CWS_WIF_PROVIDER` value is:
+   `projects/<PROJECT_NUMBER>/locations/global/workloadIdentityPools/github-actions/providers/github`
+3. **Link the service account in Chrome Web Store Developer Dashboard:**
+   - Open **Account** in the Developer Dashboard and add `cws-publisher@<PROJECT_ID>.iam.gserviceaccount.com` under the service account section (Google allows one service account per publisher).
+4. **Configure the `chrome-web-store-dev` GitHub Environment:**
+   - Under **Settings → Environments**, create `chrome-web-store-dev` (optionally with required reviewers or deployment tag/branch rules) and add these **Environment variables** (all are non-secret identifiers):
+     - `CWS_WIF_PROVIDER` — full Workload Identity Provider resource name
+     - `CWS_SERVICE_ACCOUNT` — service account email (`cws-publisher@<PROJECT_ID>.iam.gserviceaccount.com`)
+     - `CWS_PUBLISHER_ID` — Publisher ID UUID from Developer Dashboard
+     - `CWS_EXTENSION_ID` — 32-character dev extension ID
+     - `VITE_PANODASH_DEFAULT_BRIDGE_URL` *(optional)* — dev bridge URL to preselect on dev store builds (leave unset if none)
+5. **Verify with a dry run:**
+   - Run **Actions → Publish Chrome (Dev) → Run workflow** with `dry_run: true` to confirm OIDC authentication and `:fetchStatus` read access without uploading. Subsequent `v*` release tags will automatically build, upload, poll async processing, and submit for review (and skip cleanly if the version is already published or pending review).

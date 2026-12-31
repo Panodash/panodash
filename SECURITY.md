@@ -12,4 +12,4 @@ Include the affected version, impact, reproduction steps, and any suggested miti
 
 ## Scope
 
-Reports involving credential exposure, origin-permission bypass, unsafe import or sharing, OAuth state/session handling, bridge token storage, or extension content injection are especially valuable. Provider outages and vulnerabilities exclusively in third-party services should be reported to those providers.
+Reports involving credential exposure, origin-permission bypass, unsafe import or sharing, OAuth state/session handling, bridge token storage, use of deprecated cryptography, or extension content injection are especially valuable. The cryptography Panodash uses, and the algorithms it treats as deprecated, are listed in [docs/cryptography.md](docs/cryptography.md). Provider outages and vulnerabilities exclusively in third-party services should be reported to those providers.

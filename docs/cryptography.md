@@ -51,14 +51,14 @@ The bridge calls provider endpoints over TLS with the global `fetch`. `@panodash
 
 - `DEFAULT_TLS_GROUPS` is `X25519MLKEM768:secp384r1:secp521r1`: the hybrid post-quantum group first, then P-384 and P-521. The rest of this document calls it the approved list.
 - `resolveTlsGroups(raw)` is pure and returns `{ groups, warnings }`:
-  - unset gives the default list. On a runtime without ML-KEM it falls back to `secp384r1:secp521r1` and adds a warning;
+  - unset or empty gives the default list. On a runtime without ML-KEM it falls back to `secp384r1:secp521r1` and adds a warning;
   - `system` leaves the runtime's default untouched;
-  - anything else is a colon-separated list of groups. An invalid list throws, and a list that contains X25519 or P-256 on its own adds a warning.
-- `applyTlsGroups(groups)` sets `tls.DEFAULT_ECDH_CURVE`, which governs the global `fetch`. Only a process entry point calls it. Library code never does, so importing `@panodash/bridge-core` changes nothing by itself.
+  - anything else is a colon-separated list of group names. Each name must be one the runtime supports, and the rest of OpenSSL's group-list syntax (`?name`, `-name`, `*name`, `/`, `DEFAULT`) and Node.js's `auto` are refused, because they would add groups that the list does not name. An invalid list throws. A list that contains an elliptic curve under 384 bits without ML-KEM, such as X25519 or P-256, adds a warning. Finite-field Diffie-Hellman groups are not classified.
+- `applyTlsGroups(groups)` sets `tls.DEFAULT_ECDH_CURVE`, which governs the global `fetch`; for `system` it does nothing. Only a process entry point calls it. Library code never does, so importing `@panodash/bridge-core` changes nothing by itself.
 
-The reference bridge reads `BRIDGE_TLS_GROUPS`, applies the result before it listens, and shows the policy in its startup log line. Operator guidance is in [self-hosting.md](self-hosting.md#tls-and-cryptography).
+The reference bridge reads `BRIDGE_TLS_GROUPS`, applies the result before it listens, and shows the policy, either the list or `system`, in its startup log line. Operator guidance is in [self-hosting.md](self-hosting.md#tls-and-cryptography).
 
-The default is fail-closed. A provider that supports only X25519 or P-256 does not connect until the operator sets `BRIDGE_TLS_GROUPS`. Listing the approved groups first and the deprecated ones last would not be enough, because the server picks the group.
+The default is fail-closed. A provider that supports only X25519 or P-256 does not connect until the operator sets `BRIDGE_TLS_GROUPS`, and the bridge's log names the refused TLS handshake as the cause. Listing the approved groups first and the deprecated ones last would not be enough, because the server picks the group.
 
 The hosted service adopts the same policy once a `@panodash/bridge-core` release that contains it is published.
 

@@ -233,7 +233,8 @@ every other TLS connection or TLS server in the process uses unless it passes
 its own `ecdhCurve`. Call it before the first provider request. The server
 chooses the group, so a provider that supports none of the listed groups
 cannot be reached: its calls fail as a `transient` `ProviderError`, which
-keeps the session.
+keeps the session, and `onError` receives `Provider endpoint refused the TLS
+handshake; check the key exchange groups in BRIDGE_TLS_GROUPS`.
 
 ## Operating behind a proxy, failures, and metrics
 

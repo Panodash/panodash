@@ -1,15 +1,34 @@
 import { afterEach, describe, expect, it } from 'vitest';
 import { execFileSync } from 'node:child_process';
 import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
-import type { AddressInfo } from 'node:net';
+import { createServer, type AddressInfo, type Server } from 'node:net';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import tls from 'node:tls';
-import { applyTlsGroups, DEFAULT_TLS_GROUPS, resolveTlsGroups } from '@panodash/bridge-core';
+import {
+  applyTlsGroups,
+  DEFAULT_TLS_GROUPS,
+  loadProviders,
+  ProviderError,
+  resolveTlsGroups,
+  type BridgeProvider,
+} from '@panodash/bridge-core';
 import { createApp } from '../apps/bridge/src/app.ts';
 import { ConfigError, loadConfig } from '../apps/bridge/src/config.ts';
+import { createStore } from '../apps/bridge/src/store.ts';
+import { postJson, startBridge } from './helpers/bridge.ts';
 
 const RUNTIME_DEFAULT = tls.DEFAULT_ECDH_CURVE;
+const TLS_REFUSED = 'Provider endpoint refused the TLS handshake; check the key exchange groups in BRIDGE_TLS_GROUPS';
+
+/** WHOOP with its token endpoint at a local port. */
+function whoopAt(port: number): Map<string, BridgeProvider> {
+  return loadProviders({
+    WHOOP_CLIENT_ID: 'cid',
+    WHOOP_CLIENT_SECRET: 'sec',
+    WHOOP_TOKEN_URL: `https://localhost:${port}/token`,
+  });
+}
 
 afterEach(() => {
   tls.DEFAULT_ECDH_CURVE = RUNTIME_DEFAULT;
@@ -106,6 +125,82 @@ describe('BRIDGE_TLS_GROUPS', () => {
   });
 });
 
+describe('a provider that refuses the TLS handshake', () => {
+  const HANDSHAKE_FAILURE = 40;
+  const INSUFFICIENT_SECURITY = 71;
+  const servers: Server[] = [];
+
+  afterEach(() => {
+    for (const server of servers.splice(0)) server.close();
+  });
+
+  /** Answers a ClientHello with a fatal TLS alert, or hangs up without one. */
+  async function refuseWith(alert: number | undefined): Promise<number> {
+    const server = createServer((socket) => {
+      socket.on('error', () => {});
+      socket.once('data', () => {
+        if (alert === undefined) socket.destroy();
+        else socket.end(Buffer.from([0x15, 0x03, 0x03, 0x00, 0x02, 0x02, alert]));
+      });
+    });
+    servers.push(server);
+    await new Promise<void>((done) => server.listen(0, '127.0.0.1', done));
+    return (server.address() as AddressInfo).port;
+  }
+
+  function refreshError(port: number): Promise<unknown> {
+    return whoopAt(port)
+      .get('whoop')!
+      .refresh({ refreshToken: 'RT' })
+      .then(
+        () => undefined,
+        (err: unknown) => err,
+      );
+  }
+
+  it.each([HANDSHAKE_FAILURE, INSUFFICIENT_SECURITY])('names the TLS policy for alert %i', async (alert) => {
+    const err = await refreshError(await refuseWith(alert));
+    expect(err).toBeInstanceOf(ProviderError);
+    expect(err).toMatchObject({ kind: 'transient', message: TLS_REFUSED });
+  });
+
+  it('reports any other connection failure as unreachable', async () => {
+    const err = await refreshError(await refuseWith(undefined));
+    expect(err).toMatchObject({ kind: 'transient', message: 'Provider endpoint is unreachable' });
+  });
+
+  it('logs the cause, keeps the session and tells the client only that the provider is unavailable', async () => {
+    const store = createStore();
+    const errors: string[] = [];
+    const port = await refuseWith(HANDSHAKE_FAILURE);
+    const bridge = await startBridge((baseUrl) => ({
+      baseUrl,
+      providers: whoopAt(port),
+      store,
+      onError: (error, { route }) => errors.push(`${route}: ${error instanceof Error ? error.message : String(error)}`),
+    }));
+    try {
+      await store.putSession('s-tls', {
+        provider: 'whoop',
+        refreshToken: 'RT',
+        accessToken: 'STALE',
+        accessExpiresAt: Date.now() - 1,
+        createdAt: Date.now(),
+        lastUsedAt: Date.now(),
+      });
+      const res = await postJson(`${bridge.url}/v1/token`, { session: 's-tls' });
+      expect(res.status).toBe(503);
+      const body = (await res.json()) as Record<string, unknown>;
+      expect(body.code).toBe('provider_unavailable');
+      expect(JSON.stringify(body)).not.toMatch(/TLS|handshake/i);
+      expect((await store.getSession('s-tls'))?.refreshToken).toBe('RT');
+      expect(errors).toEqual([`token: ${TLS_REFUSED}`]);
+    } finally {
+      await bridge.close();
+    }
+  });
+});
+
 /** A throwaway P-384 certificate for `localhost`, or nothing without the `openssl` CLI. */
 function selfSignedCertificate(): { key: string; cert: string } | undefined {
   const dir = mkdtempSync(join(tmpdir(), 'panodash-tls-'));
@@ -192,6 +287,16 @@ describe.skipIf(!certificate)('outbound TLS under the policy', () => {
     // The two curves on the list are always reported by name, so a group
     // without a name is the hybrid one.
     expect((await handshake(port)) ?? 'X25519MLKEM768').toBe('X25519MLKEM768');
+  });
+
+  it('names the policy in the error when a provider supports none of its groups', async () => {
+    const port = await serve('X25519');
+    const refresh = () => whoopAt(port).get('whoop')!.refresh({ refreshToken: 'RT' });
+    // Without the policy the handshake gets as far as the untrusted certificate.
+    await expect(refresh()).rejects.toThrow('Provider endpoint is unreachable');
+
+    applyTlsGroups(resolveTlsGroups(undefined).groups);
+    await expect(refresh()).rejects.toThrow(TLS_REFUSED);
   });
 
   it('governs the global fetch that provider calls use', async () => {

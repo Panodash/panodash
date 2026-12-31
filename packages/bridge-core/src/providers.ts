@@ -78,13 +78,29 @@ function enabled(value: string | undefined): boolean {
   return value === '1' || value?.toLowerCase() === 'true';
 }
 
+/**
+ * The two alerts a TLS server sends when it shares no set of parameters with
+ * the client (RFC 8446, section 4.1.1). Under a restricted group list the
+ * likely cause is that the server supports none of the groups on offer.
+ */
+const TLS_REFUSAL = /^ERR_SSL_.*_ALERT_(?:HANDSHAKE_FAILURE|INSUFFICIENT_SECURITY)$/;
+
+function unreachableReason(err: unknown): string {
+  if (!(err instanceof Error)) return 'Provider endpoint is unreachable';
+  if (err.name === 'TimeoutError') return 'Provider endpoint timed out';
+  const code = (err.cause as { code?: unknown } | undefined)?.code;
+  if (typeof code === 'string' && TLS_REFUSAL.test(code)) {
+    return 'Provider endpoint refused the TLS handshake; check the key exchange groups in BRIDGE_TLS_GROUPS';
+  }
+  return 'Provider endpoint is unreachable';
+}
+
 async function request(url: string, init: RequestInit, timeoutMs: number): Promise<ProviderReply> {
   let res: Response;
   try {
     res = await fetch(url, { ...init, signal: AbortSignal.timeout(timeoutMs) });
   } catch (err) {
-    const timedOut = err instanceof Error && err.name === 'TimeoutError';
-    throw new ProviderError('transient', timedOut ? 'Provider endpoint timed out' : 'Provider endpoint is unreachable');
+    throw new ProviderError('transient', unreachableReason(err));
   }
   const json = (await res.json().catch(() => null)) as Record<string, unknown> | null;
   return { status: res.status, json: json && typeof json === 'object' ? json : null };

@@ -208,6 +208,33 @@ grants name and email, so the WHOOP adapter asks for it only when
 `WHOOP_IDENTIFY_USERS=true`. An operator needs it to match a provider's
 deauthorization notice to a session.
 
+## Restricting outbound TLS key exchange
+
+The library never changes process-wide TLS settings on its own. A bridge's
+entry point can restrict the key exchange groups offered to providers:
+
+```ts
+import { applyTlsGroups, resolveTlsGroups } from '@panodash/bridge-core';
+
+const { groups, warnings } = resolveTlsGroups(process.env.BRIDGE_TLS_GROUPS);
+for (const warning of warnings) console.warn(warning);
+applyTlsGroups(groups);
+```
+
+- Unset selects `DEFAULT_TLS_GROUPS`, `X25519MLKEM768:secp384r1:secp521r1`.
+  On a runtime without ML-KEM it is `secp384r1:secp521r1`, with a warning.
+- `system` keeps the runtime's default groups.
+- Any other value is a colon-separated list of group names.
+  `resolveTlsGroups` throws on a name the runtime does not support, and warns
+  about an elliptic curve under 384 bits that is listed without ML-KEM.
+
+`applyTlsGroups` sets `tls.DEFAULT_ECDH_CURVE`, which the global `fetch` and
+every other TLS connection or TLS server in the process uses unless it passes
+its own `ecdhCurve`. Call it before the first provider request. The server
+chooses the group, so a provider that supports none of the listed groups
+cannot be reached: its calls fail as a `transient` `ProviderError`, which
+keeps the session.
+
 ## Operating behind a proxy, failures, and metrics
 
 ```ts

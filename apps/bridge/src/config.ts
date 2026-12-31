@@ -4,7 +4,7 @@
  * configuration fails in ways that only show up as broken connections.
  */
 import { resolve } from 'node:path';
-import { GOOGLE_PROVIDER_IDS, type TrustProxy } from '@panodash/bridge-core';
+import { GOOGLE_PROVIDER_IDS, resolveTlsGroups, type TlsGroupPolicy, type TrustProxy } from '@panodash/bridge-core';
 
 export type Env = Record<string, string | undefined>;
 
@@ -15,6 +15,8 @@ export interface BridgeAppConfig {
   trustProxy?: TrustProxy;
   /** Exact extension redirect origins to serve; unset serves any extension. */
   allowedExtensionRedirects?: string[];
+  /** Key exchange groups offered to providers, or `system` for the runtime default. */
+  tlsGroups: string;
   /** Settings that are allowed but that an operator should know about. */
   warnings: string[];
 }
@@ -102,12 +104,21 @@ function parseAllowedRedirects(raw: string | undefined): string[] | undefined {
   });
 }
 
+function parseTlsGroups(raw: string | undefined): TlsGroupPolicy {
+  try {
+    return resolveTlsGroups(raw);
+  } catch (err) {
+    throw new ConfigError(`BRIDGE_TLS_GROUPS is invalid: ${err instanceof Error ? err.message : 'unknown error'}`);
+  }
+}
+
 export function loadConfig(env: Env): BridgeAppConfig {
   const port = parsePort(env.PORT);
   const baseUrl = parseBaseUrl(env.BRIDGE_BASE_URL, port);
   const trustProxy = parseTrustProxy(env.BRIDGE_TRUST_PROXY);
   const allowedExtensionRedirects = parseAllowedRedirects(env.BRIDGE_ALLOWED_EXTENSION_REDIRECTS);
   const storeFile = env.BRIDGE_STORE_FILE ? resolve(env.BRIDGE_STORE_FILE) : undefined;
+  const tls = parseTlsGroups(env.BRIDGE_TLS_GROUPS);
 
   let configured = 0;
   for (const [idKey, secretKey] of PROVIDER_CREDENTIALS) {
@@ -145,5 +156,6 @@ export function loadConfig(env: Env): BridgeAppConfig {
       'BRIDGE_ALLOWED_EXTENSION_REDIRECTS is not set: any Chrome extension can start connections through this bridge',
     );
   }
-  return { port, baseUrl, storeFile, trustProxy, allowedExtensionRedirects, warnings };
+  warnings.push(...tls.warnings.map((warning) => `BRIDGE_TLS_GROUPS: ${warning}`));
+  return { port, baseUrl, storeFile, trustProxy, allowedExtensionRedirects, tlsGroups: tls.groups, warnings };
 }

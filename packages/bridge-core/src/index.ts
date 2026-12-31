@@ -39,6 +39,13 @@ export {
   type RevokeInput,
   type TokenSet,
 } from './providers.js';
+export {
+  applyTlsGroups,
+  DEFAULT_TLS_GROUPS,
+  resolveTlsGroups,
+  type ResolveTlsGroupsOptions,
+  type TlsGroupPolicy,
+} from './tls-policy.js';
 export type {
   PairingRecord,
   PendingRecord,

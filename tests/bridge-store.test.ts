@@ -3,7 +3,7 @@ import { createServer, type Server } from 'node:http';
 import { mkdtempSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import type { SessionRecord } from '@panodash/bridge-core';
+import { DEFAULT_TLS_GROUPS, type SessionRecord } from '@panodash/bridge-core';
 import { assertStoreConformance, storeConformanceChecks } from '@panodash/bridge-core/testing';
 import { closeGracefully, createApp } from '../apps/bridge/src/app.ts';
 import { ConfigError, loadConfig } from '../apps/bridge/src/config.ts';
@@ -156,6 +156,7 @@ describe('reference bridge configuration', () => {
       storeFile: undefined,
       trustProxy: undefined,
       allowedExtensionRedirects: undefined,
+      tlsGroups: DEFAULT_TLS_GROUPS,
       warnings: [],
     });
   });

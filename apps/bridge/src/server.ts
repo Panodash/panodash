@@ -5,6 +5,7 @@
  * `@panodash/bridge-core`; this entry point only starts the app, and stops
  * it cleanly when the platform asks.
  */
+import { applyTlsGroups } from '@panodash/bridge-core';
 import { closeGracefully, createApp, type BridgeApp } from './app.ts';
 
 /** Longer than one provider call, shorter than a platform's kill timeout. */
@@ -21,13 +22,16 @@ function start(): BridgeApp {
 
 const app = start();
 for (const warning of app.config.warnings) console.warn(`Warning: ${warning}`);
+applyTlsGroups(app.config.tlsGroups);
 
 app.server.on('error', (err) => {
   console.error(`Bridge server failed: ${err.message}`);
   process.exit(1);
 });
 app.server.listen(app.config.port, () => {
-  console.log(`Panodash auth bridge on ${app.config.baseUrl} (providers: ${app.providerIds.join(', ')})`);
+  console.log(
+    `Panodash auth bridge on ${app.config.baseUrl} (providers: ${app.providerIds.join(', ')}; outbound TLS groups: ${app.config.tlsGroups})`,
+  );
 });
 
 let stopping = false;

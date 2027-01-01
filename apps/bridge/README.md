@@ -38,6 +38,7 @@ docker run -p 8787:8787 \
 | `BRIDGE_STORE_FILE` | Optional JSON session store. Without it, sessions are in memory and a restart disconnects everyone. |
 | `BRIDGE_TRUST_PROXY` | Where to find the client address behind a reverse proxy: a proxy count or a header name. Unset means clients connect directly. |
 | `BRIDGE_ALLOWED_EXTENSION_REDIRECTS` | Comma-separated extension IDs (or `https://<id>.chromiumapp.org` origins) allowed to connect. Unset allows any extension and localhost. |
+| `BRIDGE_TLS_GROUPS` | Colon-separated key-exchange groups offered on outbound TLS connections to providers. Unset offers `X25519MLKEM768:secp384r1:secp521r1`; `system` keeps the runtime default. A provider that supports only X25519 or P-256 does not connect until its group is listed. |
 | `WHOOP_CLIENT_ID`, `WHOOP_CLIENT_SECRET` | Enables WHOOP. |
 | `WHOOP_IDENTIFY_USERS` | Set to `true` to store each connection's WHOOP user ID. Adds the `read:profile` scope to the consent screen. Off by default. |
 | `WITHINGS_CLIENT_ID`, `WITHINGS_CLIENT_SECRET` | Enables Withings. |
@@ -45,7 +46,7 @@ docker run -p 8787:8787 \
 | `GOOGLE_SERVICES` | Optional comma-separated allowlist of Google provider IDs to expose (e.g. `google-sheets,google-analytics`). Self-hosted operators can include `gmail` here to opt into Gmail on their shared Google client. |
 | `GMAIL_CLIENT_ID`, `GMAIL_CLIENT_SECRET` | Optional dedicated Google OAuth client for `gmail` (`gmail.readonly` is a restricted scope requiring separate CASA Tier 2 review on public bridges). |
 
-A provider appears in `GET /v1/providers` only when both credentials are set. The bridge refuses to start on an invalid configuration or a damaged session store rather than run in a degraded state. See [self-hosting](../../docs/self-hosting.md) for production deployment guidance, including the single-instance rule, backups, and proxy settings.
+A provider appears in `GET /v1/providers` only when both credentials are set. The bridge refuses to start on an invalid configuration or a damaged session store rather than run in a degraded state. See [self-hosting](../../docs/self-hosting.md) for production deployment guidance, including the single-instance rule, backups, proxy settings, and [TLS settings](../../docs/self-hosting.md#tls-and-cryptography).
 
 ## API
 

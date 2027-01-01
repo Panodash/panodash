@@ -12,6 +12,8 @@ Notable changes to Panodash are documented here. The product version and the `@p
 
 ### @panodash/bridge-core
 
+## @panodash/bridge-core 0.9.0 — 2027-01-01
+
 - Aligned `apps/bridge` (and future bridge container image tags) with the `@panodash/bridge-core` `bridge-core-vX.Y.Z` release line; `publish-npm.yml` now publishes curated `CHANGELOG.md` notes with `--latest=false` so GitHub's Latest badge stays on the Panodash product release.
 - Added an outbound TLS key-exchange policy in response to the US government's post-quantum guidance. `@panodash/bridge-core` exports `DEFAULT_TLS_GROUPS` (`X25519MLKEM768:secp384r1:secp521r1`), `resolveTlsGroups`, and `applyTlsGroups`; library code never applies the policy, a process entry point does. The reference bridge reads the new `BRIDGE_TLS_GROUPS` and by default offers only `X25519MLKEM768`, P-384 and P-521 on outbound TLS connections, so a provider that supports only X25519 or P-256 does not connect until the operator lists its group; `system` keeps the runtime default. A provider call that fails because the server refused the TLS handshake now reports `Provider endpoint refused the TLS handshake; check the key exchange groups in BRIDGE_TLS_GROUPS` to `onError` instead of `Provider endpoint is unreachable`; it is still a `transient` `ProviderError`, and clients see no change. Added `npm run audit:tls` and the cryptography inventory in [docs/cryptography.md](docs/cryptography.md).
 

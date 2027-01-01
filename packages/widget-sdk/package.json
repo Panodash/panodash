@@ -8,6 +8,6 @@
     "./registry": "./src/registry.ts"
   },
   "peerDependencies": {
-    "react": "^18.3.1"
+    "react": "^19.3.1"
   }
 }

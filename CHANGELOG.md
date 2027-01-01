@@ -6,11 +6,13 @@ Notable changes to Panodash are documented here. The product version and the `@p
 
 ### Product
 
+### @panodash/bridge-core
+
+## 1.1.0 — 2027-01-01
+
 - Automated dev Chrome Web Store publishing on `v*` tags (and manual dispatch with `dry_run` / `publish` toggles) via Chrome Web Store API v2 (`scripts/cws-publish.mjs`) and Google Cloud Workload Identity Federation (OIDC) in `.github/workflows/publish-chrome.yml` (`chrome-web-store-dev` environment, supporting optional `VITE_PANODASH_DEFAULT_BRIDGE_URL`).
 - Release workflow now publishes curated `CHANGELOG.md` release notes via `scripts/release-notes.mjs` and keeps `vX.Y.Z` tags pinned as the repository's Latest GitHub release.
 - Hardened stream polling and local history: added default fetch/refresh timeouts across connectors, OAuth, and bridge requests; added in-process deduplication and cross-tab Web Locks to `streamFetcher`; made IndexedDB `recordSample` atomic and switched `deleteStreamSamples` to indexed range cursors; added an OAuth provider/scope contract test and SHA-pinned GitHub Actions workflows.
-
-### @panodash/bridge-core
 
 ## @panodash/bridge-core 0.9.0 — 2027-01-01
 

@@ -20,7 +20,7 @@ No `tabs` permission is requested. When a bridge chosen by the user requires an 
 
 ## Data handling declarations
 
-Panodash may handle website authentication information, user-provided configuration, location entered for weather, and health or financial metrics returned by configured providers. These data are used only to provide the configured dashboard feature.
+Panodash may handle website authentication information, user-provided configuration, location entered for weather, and health, developer, or custom API metrics returned by configured data sources. These data are used only to provide the configured dashboard feature.
 
 Panodash does not sell user data, use it for personalized advertising, transfer it for unrelated purposes, or use it for creditworthiness or lending. The project does not operate a server that receives dashboard metric payloads. Data may be sent to a service explicitly selected by the user, such as the relevant provider API or optional OAuth bridge for token exchange.
 
